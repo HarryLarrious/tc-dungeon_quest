@@ -1,0 +1,14 @@
+// Runs once when the game starts.
+
+gameevent startup {
+    player.sendMessage(s"<aqua>Dungeon Quest</aqua> started");
+}
+
+// Runs each time a player joins: spawn + reset per-round state.
+
+playerevent join {
+    player.sendMessage(s"<lime>Welcome to Dungeon Quest!</lime>");
+    saved "kills %uuid" = 0;
+    saved "questsAccepted %uuid" = [];
+    saved "questProgress %uuid" = {};
+}

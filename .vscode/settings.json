@@ -1,0 +1,5 @@
+{
+    // Compiler the whole project is written for (beta syntax). Bump together
+    // with any syntax changes.
+    "terracotta.version": "1.0.0-beta.10"
+}

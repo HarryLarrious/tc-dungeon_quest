@@ -1,0 +1,4 @@
+/** Reward a player (coins, items, ...). Placeholder. */
+function reward(amount: num) {
+    player.sendMessage(s"<gold>Reward granted.</gold>");
+}

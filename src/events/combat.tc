@@ -1,0 +1,6 @@
+// Placeholder: fires for the monster that dies. Wire kill tracking, drops
+// and quest progress here (note: %uuid refers to the entity in an entity event).
+
+entityevent death {
+    saved "kills %uuid" += 1;
+}

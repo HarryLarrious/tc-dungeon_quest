@@ -1,0 +1,6 @@
+// Rooms, doors, and progression state for the dungeon itself.
+
+/** A player entered room `index` (0 = entrance). */
+function enterRoom(index: num) {
+    player.sendMessage(s"<blue>Entering room.</blue>");
+}

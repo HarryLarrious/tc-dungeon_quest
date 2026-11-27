@@ -1,0 +1,6 @@
+// One declare per global/saved variable, so types are known project-wide.
+// Name convention: "name %uuid" = per-player value; bare "name" = shared.
+
+declare saved "kills %uuid": num;
+declare saved "questsAccepted %uuid": list;
+declare saved "questProgress %uuid": dict;
