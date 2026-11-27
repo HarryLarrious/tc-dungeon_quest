@@ -1,0 +1,108 @@
+// Generator functions that builds the spawn map.
+//
+// Build data format (pasted into spawnBuilds() below, in build order):
+// [
+//     "gzipped+base64(json)",
+//     "gzipped+base64(json)", ...
+// ],
+//
+// Each entry, once gunzipped and json-parsed, looks like:
+// {
+//     "BlockCache": [
+//         "grass_block|snowy=false",
+//         "barrel|open=false,facing=east",
+//         "air"
+//     ],
+//     "Origin": [19, 52, 16],
+//     "Size": [12, 8, 13],
+//     "Blocks": [
+//         [11, 3],   // 11 of BlockCache index 3 ([count, blockIndex] form)
+//         1,         // 1 of BlockCache index 1 (bare index = run of one)
+//         [3, 2],
+//         3,
+//         1,
+//         [1232, 3]
+//     ]
+// }
+// BlockCache indexes are 1-based, same as DF list indexes, so they're used
+// directly. Blocks fills the Size box from Origin (its [x,y,z] anchor),
+// x-fastest then y then z: token 0 = [0,0,0], token 1 = [1,0,0]...
+// Counts can span multiple rows (e.g. [1232,3]); the walk wraps x/y/z.
+
+/** Build the spawn map: decode every build string and place it, in list order. */
+function buildSpawnMap() {
+    for (line data of spawnBuilds()) {
+        buildOne(decodeBuild(data));
+    }
+}
+
+/** The gzipped+base64(json) builds, in the order they should be built. */
+function spawnBuilds(): list[str] {
+    return [
+        // PASTE build strings here, one per line: "H4sIA...", "H4sIA...",
+    ];
+}
+
+/** Decode one gzipped+base64 JSON build string into a build dict.
+    The byte conversions are str-namespace functions; JSON parsing is var.fromJSON. */
+function decodeBuild(data: str): dict {
+    line bytes: list[num] = str.toBytes(data, charset="ASCII");
+    line gzipped: list[num] = str.base64Decode(bytes);
+    line inflated: list[num] = str.gzipDecompress(gzipped);
+    line jsonText: str = str.fromBytes(inflated, charset="UTF-8");
+    return var.fromJSON(jsonText) as dict;
+}
+
+/** Place one decoded build: walk Blocks as x-fastest runs and set each run
+    in a single setBlock call (DF setBlock takes a list of locations). */
+function buildOne(build: dict) {
+    line cache: list = build["BlockCache"] as list;
+    line blocks: list = build["Blocks"] as list;
+    line origin: list = build["Origin"] as list;
+    line size: list = build["Size"] as list;
+
+    // anchor + box dimensions
+    line ox = origin[1] as num;
+    line oy = origin[2] as num;
+    line oz = origin[3] as num;
+    line sx = size[1] as num;
+    line sy = size[2] as num;
+    line sz = size[3] as num;
+
+    // current cell within the Size box
+    line x = 0;
+    line y = 0;
+    line z = 0;
+
+    for (line token of blocks) {
+        // a list token is [count, blockIndex], a bare number is one block.
+        // a list token is [count, blockIndex], a bare number is one block:
+        // value toJSON of a num never contains '[' , a list's always does.
+        line count = 1;
+        line blockIndex = 0;
+        if (var.toJSON(token as list).contains("[")) {
+            count = ((token as list)[1]) as num;
+            blockIndex = ((token as list)[2]) as num;
+        } else {
+            blockIndex = token as num;
+        }
+
+        line blockName = cache[blockIndex] as str;
+
+        // collect the run's locations, wrapping x/y/z at the box edges
+        line locations: list[loc] = [];
+        repeat (count) {
+            locations.append(loc(ox + x, oy + y, oz + z));
+            x++;
+            if (x == sx) {
+                x = 0;
+                y++;
+                if (y == sy) {
+                    y = 0;
+                    z++;
+                }
+            }
+        }
+        game.setBlock(blockName as item, locations);
+    }
+}
