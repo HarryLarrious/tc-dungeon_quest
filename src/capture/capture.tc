@@ -1,0 +1,152 @@
+// Region capture tool. In-game workflow:
+//   /capturemin   mark one corner of the region (stand in it)
+//   /capturemax   mark the opposite corner
+//   /seturl <url> set the tunnel endpoint (printed by tools/run_capture.sh)
+//   /capture <n1> <n2> <n3>
+//        splits the marked region into sub-regions of at most n1 x n2 x n3,
+//        serializes each in the spawnBuilds format, gzips+base64-encodes it
+//        and POSTs it to the URL as {"i":<chunk>,"total":<n>,"data":"..."} .
+// tools/receiver.py stores the chunks; tools/gen_spawnbuilds.py writes
+// src/generated/spawnBuilds.tc from them.
+
+declare saved "capMin %uuid": loc;
+declare saved "capMax %uuid": loc;
+declare global "captureUrl": str;
+declare global "captureTotal": num;
+declare global "captureChunkIdx": num;
+
+// All tools hang off DF's single "command" player event and branch on the
+// command text (commandArguments = typed args after the command name).
+playerevent command {
+    if (event.commandEquals("capturemin")) {
+        saved "capMin %uuid" = default.location;
+        default.sendMessage(s"<lime>capture min corner saved.</lime>");
+    } else if (event.commandEquals("capturemax")) {
+        saved "capMax %uuid" = default.location;
+        default.sendMessage(s"<lime>capture max corner saved.</lime>");
+    } else if (event.commandEquals("seturl")) {
+        for (line arg of event.commandArguments) {
+            if ((arg as str).contains("http")) {
+                global "captureUrl" = arg as str;
+                default.sendMessage(s"<lime>capture URL saved.</lime>");
+            }
+        }
+    } else if (event.commandEquals("capture")) {
+        captureRegion();
+    }
+}
+
+/** Body of the /capture <n1> <n2> <n3> command. */
+function captureRegion() {
+    line args: list = event.commandArguments;
+    if (args.len() < 3) {
+        default.sendMessage(s"<red>usage: /capture n1 n2 n3</red>");
+        return;
+    }
+    line n1 = num.parse(args[1] as str);
+    line n2 = num.parse(args[2] as str);
+    line n3 = num.parse(args[3] as str);
+
+    line minLoc = saved "capMin %uuid" as loc;
+    line maxLoc = saved "capMax %uuid" as loc;
+    line xmin = minLoc.x;
+    line ymin = minLoc.y;
+    line zmin = minLoc.z;
+    line xmax = maxLoc.x;
+    line ymax = maxLoc.y;
+    line zmax = maxLoc.z;
+    if (xmax < xmin) { line t = xmin; xmin = xmax; xmax = t; }
+    if (ymax < ymin) { line t = ymin; ymin = ymax; ymax = t; }
+    if (zmax < zmin) { line t = zmin; zmin = zmax; zmax = t; }
+
+    // count chunks first so each POST can carry the total
+    line totalChunks = (num.floor((zmax - zmin) / n3) + 1)
+        * (num.floor((ymax - ymin) / n2) + 1)
+        * (num.floor((xmax - xmin) / n1) + 1);
+    global "captureTotal" = totalChunks;
+    global "captureChunkIdx" = 0;
+    line chunkCount = 0;
+
+    for (line zi of range(0, num.floor((zmax - zmin) / n3))) {
+        line z0 = zmin + zi * n3;
+        line sz = n3;
+        if (z0 + sz - 1 > zmax) { sz = zmax - z0 + 1; }
+        for (line yi of range(0, num.floor((ymax - ymin) / n2))) {
+            line y0 = ymin + yi * n2;
+            line sy = n2;
+            if (y0 + sy - 1 > ymax) { sy = ymax - y0 + 1; }
+            for (line xi of range(0, num.floor((xmax - xmin) / n1))) {
+                line x0 = xmin + xi * n1;
+                line sx = n1;
+                if (x0 + sx - 1 > xmax) { sx = xmax - x0 + 1; }
+                sendChunk(loc(x0, y0, z0), sx, sy, sz, global "captureUrl");
+                chunkCount++;
+            }
+        }
+    }
+    default.sendMessage(s"<aqua>sent %chunkCount of %totalChunks chunks</aqua>");
+}
+
+/** Serialize + compress one sub-region and POST one chunk. */
+function sendChunk(origin: loc, nx: num, ny: num, nz: num, url: str) {
+    line cache: list[str] = [];
+    line blocks: list = [];
+    line last: str = "";
+    line run: num = 0;
+
+    for (line z of range(1, nz)) {
+        for (line y of range(1, ny)) {
+            for (line x of range(1, nx)) {
+                line l = origin + vec(x - 1, y - 1, z - 1);
+                line name = game.getBlockMaterial(l);
+                if (name == "") { name = "air"; }
+                line data = game.getAllBlockData(l) as dict;
+                line parts: list[str] = [];
+                for (line k, line v of data) {
+                    parts.append(k + "=" + (v as str));
+                }
+                if (parts.len() > 0) {
+                    name = name + "|" + parts.join(",");
+                }
+                if (name == last) {
+                    run++;
+                } else {
+                    flushRun(blocks, cache, last, run);
+                    last = name;
+                    run = 1;
+                }
+            }
+        }
+    }
+    flushRun(blocks, cache, last, run);
+
+    line build = {
+        BlockCache: cache,
+        Origin: [origin.x, origin.y, origin.z],
+        Size: [nx, ny, nz],
+        Blocks: blocks,
+    };
+    line jsonText = var.toJSON(build);
+    line jsonBytes: list[num] = str.toBytes(jsonText as str) as list[num];
+    line gzBytes: list[num] = str.gzipCompress(jsonBytes) as list[num];
+    line b64: str = str.base64Encode(gzBytes) as str;
+
+    line body = "{\"i\":" + global "captureChunkIdx" + ",\"total\":" + global "captureTotal" + ",\"data\":\"" + b64 + "\"}";
+    game.sendWebRequest(url, body, method="Post", contentType="application/json");
+}
+
+/** Append one RLE token ([count, idx] or bare idx) resolving the cache index.
+    var[list] params mutate the caller's list in place. */
+function flushRun(blocks: var[list], cache: var[list[str]], name: str, run: num) {
+    if (run <= 0) { return; }
+    line idx = cache.find(name);
+    if (idx == 0) {
+        cache.append(name);
+        idx = cache.len();
+    }
+    if (run == 1) {
+        blocks.append(idx);
+    } else {
+        blocks.append([run, idx]);
+    }
+}
