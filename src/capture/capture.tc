@@ -33,6 +33,9 @@ playerevent command {
         }
     } else if (event.commandEquals("capture")) {
         captureRegion();
+    } else if (event.commandEquals("buildmap")) {
+        default.sendMessage(s"<aqua>rebuilding spawn map (this takes a few seconds)…</aqua>");
+        buildSpawnMap();
     }
 }
 
