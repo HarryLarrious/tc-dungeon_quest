@@ -6,7 +6,7 @@
 # The build strings are split across many small functions on purpose: one
 # function holding thousands of strings blows past the constant data a single
 # DF template can carry. Each data function holds at most --per strings
-# (default 5), and stage functions hand those groups to feedBuilds().
+# (default 130), and stage functions hand those groups to feedBuilds().
 #
 # Usage: gen_spawnbuilds.py [--send] [--per N] [--stage N] [captures-token-dir]
 
@@ -34,8 +34,8 @@ def flag(name, default):
     return default
 
 
-PER = max(1, flag("--per", 5))          # build strings per data function
-STAGE = max(1, flag("--stage", 24))     # feedBuilds calls per stage function
+PER = max(1, flag("--per", 130))       # build strings per data function
+STAGE = max(1, flag("--stage", 8))     # feedBuilds calls per stage function
 
 if rest:
     src_dir = os.path.expanduser(rest[0])
