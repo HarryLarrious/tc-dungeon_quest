@@ -29,18 +29,14 @@
 // x-fastest then y then z: token 0 = [0,0,0], token 1 = [1,0,0]...
 // Counts can span multiple rows (e.g. [1232,3]); the walk wraps x/y/z.
 
-/** Build the spawn map: decode every build string and place it, in list order. */
-function buildSpawnMap() {
-    for (line data of spawnBuilds()) {
+/** Place a slice of the map: decode every build string and place it in order.
+    The generated file (src/generated/spawnBuilds.tc) hands these over in small
+    groups, because one giant function holding every build string blows past
+    the amount of constant data a single DF template can carry. */
+function feedBuilds(builds: list[str]) {
+    for (line data of builds) {
         buildOne(decodeBuild(data));
     }
-}
-
-/** The gzipped+base64(json) builds, in the order they should be built. */
-function spawnBuilds(): list[str] {
-    return [
-        // PASTE build strings here, one per line: "H4sIA...", "H4sIA...",
-    ];
 }
 
 /** Decode one gzipped+base64 JSON build string into a build dict.
