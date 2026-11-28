@@ -46,6 +46,11 @@ for f in sorted(os.listdir(src_dir)):
     chunks[i] = payload["data"]
 
 missing = [i for i in range(1, (total or 0) + 1) if i not in chunks]
+extra = sorted(i for i in chunks if total and i > total)
+if extra:
+    print(f"dropping {len(extra)} stale chunks beyond total={total}")
+    for i in extra:
+        del chunks[i]
 if not chunks:
     sys.exit(f"no chunk files in {src_dir}")
 if missing:
