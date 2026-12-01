@@ -1,66 +1,155 @@
-// Region capture tool. In-game workflow:
-//   /capturemin   mark one corner of the region (stand in it)
-//   /capturemax   mark the opposite corner
-//   /seturl <url> set the tunnel endpoint (printed by tools/run_capture.sh)
-//   /capture <n1> <n2> <n3>
-//        splits the marked region into sub-regions of at most n1 x n2 x n3,
-//        serializes each in the spawnBuilds format, gzips+base64-encodes it
-//        and POSTs it to the URL as {"i":<chunk>,"total":<n>,"data":"..."} .
-// tools/receiver.py stores the chunks; tools/gen_spawnbuilds.py writes
-// src/generated/spawnBuilds.tc from them.
+// Region capture (offload) tool. In-game workflow:
+//   @wand            get the capture wand (a stick; also given on join)
+//   left-click block   set corner 1 with the wand
+//   right-click block  set corner 2 with the wand
+//   @send <name>     capture the box between the corners and POST it to
+//                    global "captureUrl" (set in gameevent startup) +
+//                    /upload/<name>/chunk in sub-regions of 16x16x16 (same as the terrain),
+//                    each as {"i":<chunk>,"total":<n>,"data":"..."} .
+// tools/receiver.py stores the chunks under tools/captures/<name>/;
+// tools/gen_spawnbuilds.py writes src/generated/spawnBuilds.tc from them.
 
-declare saved "capMin %uuid": loc;
-declare saved "capMax %uuid": loc;
+declare saved "capA %uuid": loc;
+declare saved "capB %uuid": loc;
 declare global "captureUrl": str;
 declare global "captureTotal": num;
 declare global "captureChunkIdx": num;
+declare global "captureSentOk": num;
 
-// All tools hang off DF's single "command" player event and branch on the
-// command text (commandArguments = typed args after the command name).
-playerevent command {
-    if (event.commandEquals("capturemin")) {
-        saved "capMin %uuid" = default.location;
-        default.sendMessage(s"<lime>capture min corner saved.</lime>");
-    } else if (event.commandEquals("capturemax")) {
-        saved "capMax %uuid" = default.location;
-        default.sendMessage(s"<lime>capture max corner saved.</lime>");
-    } else if (event.commandEquals("seturl")) {
-        for (line arg of event.commandArguments) {
-            if ((arg as str).contains("http")) {
-                global "captureUrl" = arg as str;
-                default.sendMessage(s"<lime>capture URL saved.</lime>");
-            }
+/** The capture wand. Clicks only count while holding this. */
+function captureWand(): item {
+    return item("stick").setName(s"<gold>Capture Wand</gold>");
+}
+
+function giveCaptureWand() {
+    default.giveItems(captureWand());
+    default.sendMessage(s"<gold>Capture wand:</gold> <gray>left-click = corner 1, right-click = corner 2, then @send <name></gray>");
+}
+
+playerevent leftClick {
+    if (default.isHoldingItem(captureWand(), hand="Main hand")) {
+        event.cancel();
+        line l = event.blockLocation;
+        saved "capA %uuid" = l;
+        default.sendMessage(s"<green>corner 1 set:</green> %var(l)");
+        showOutline();
+    }
+}
+
+playerevent rightClick {
+    if (default.isHoldingItem(captureWand(), hand="Main hand")) {
+        event.cancel();
+        line l = event.blockLocation;
+        saved "capB %uuid" = l;
+        default.sendMessage(s"<green>corner 2 set:</green> %var(l)");
+        showOutline();
+    }
+}
+
+declare global "outlineOn %uuid": num;
+
+/** Draw the selection outline (green particle wireframe) while the player
+    holds the wand; ends as soon as they don't (also when they leave).
+    Corners are block centers, so the box is grown to wrap whole blocks. */
+process captureOutline {
+    global "outlineOn %uuid" = 1;
+    while (default.isHoldingItem(captureWand(), hand="Main hand")) {
+        line a = saved "capA %uuid";
+        line b = saved "capB %uuid";
+        // only one corner set: outline that single block
+        line p: loc = a;
+        line q: loc = b;
+        if (a == 0) { p = b; }
+        if (b == 0) { q = a; }
+        if (a != 0 || b != 0) {
+            line lo = loc(num.floor(num.min(p.x, q.x)), num.floor(num.min(p.y, q.y)), num.floor(num.min(p.z, q.z)));
+            line hi = loc(num.floor(num.max(p.x, q.x)) + 1, num.floor(num.max(p.y, q.y)) + 1, num.floor(num.max(p.z, q.z)) + 1);
+            default.displayParticleCuboid(par("Dust", color="#55FF55", size=1), lo, hi, 0.5, fillType="Wireframe");
         }
-    } else if (event.commandEquals("capture")) {
-        captureRegion();
+        wait(5);
+    }
+    global "outlineOn %uuid" = 0;
+}
+
+/** Start the outline unless it is already running for this player. */
+function showOutline() {
+    if (global "outlineOn %uuid" != 1) {
+        start captureOutline;
+    }
+}
+
+playerevent changeSlot {
+    wait;   // held item updates after the event
+    showOutline();
+}
+
+playerevent command {
+    if (event.commandEquals("wand")) {
+        giveCaptureWand();
+    } else if (event.commandEquals("send", checkMode="Check beginning")) {
+        sendRegion();
+    } else if (event.commandEquals("blockdata")) {
+        // debug: what DF reports for the block you're looking at
+        line l = default.targetBlockLocation;
+        line m = game.getBlockMaterial(l);
+        line d = game.getAllBlockData(l);
+        line dAll = game.getAllBlockData(l, hideDefault="False");
+        line dj = var.toJSON(d);
+        line daj = var.toJSON(dAll);
+        default.sendMessage(s"<yellow>%var(m) at %var(l)</yellow>");
+        default.sendMessage(s"<gray>non-default:</gray> %var(dj)");
+        default.sendMessage(s"<gray>all:</gray> %var(daj)");
+    } else if (event.commandEquals("testchunk")) {
+        // debug: run the real @buildmap path (decodeBuild + buildOne) on
+        // statue piece 1, moved to 20 blocks above where you look, then read
+        // back the tuff stair that should face south at offset (9, 1, 8)
+        line b = decodeBuild("H4sIAAAAAAAA/9VWS4+bMBD+LzlbVTDmVSmX9gf00OMqQg44wVoWI+wom2363zt+8AhNFkLUQ6VdGM94vnlP+LX6Vors9TvNCrb6+rI6NFTKdKd5F1mJ03mzp6VkK7SqRcllwfKUVjmTXGke5Q08pRIVS3cNz14lHN+ElOd0xMwamr2C8pgtaCNZmvNGXQOlJ1qWF0al2lTARJVoVGFJKY4teaw3qjkydKKKNaU4HFhu/UUn5jQBtqQViKtLQasDrw7tjbHOMMacsVqWcAMchiDlZU8zrWpso4KW+40SNZIFrdlGqobyQ6FmQj5oZyeUEm9zTKnjfu+yB5i7izqDhlOfuv+89VsxdV7oZN1WqkvapIBb50I0rQO6en2WRc0qW+danFjT1/gGIG9EZdv3tkt9Wymg7rfVHQu2r7TqFPzTXfspeilOC30HzVvD/M87YEkf6lCfGYIrsL6nnovoCtTUYNk+uJP5JxBnODk/9KzgkpWAqhM6PI82+NwhMONm+9SQU306ZwoG8HogLLqmJibs7gzM6dbu9tSsLwrzhi/3dufkr+XClENb8LoGX9xyPgmRX+g7l5vzp9L3T6UfM3p/ybw7QwBb7q9wrn8rJM9ZmhWUV5tjlYmqYpli+YICD5I6a9+6pN5dSwuGc4tWPxoOnzLwwebh5EuAIg8eng8kyH7yD/0p54XI/AHHfOJJ4L0kyNuilwBheGJDY7JGPrxDc/LWVuSYgWH6mkdQoM9ki3Av93t5gEIn1xTp7ngogn8wZk0auX2H3ZtomujboOcFV0TcEgkQcWTMOs8NpO+gfAdN9Ls37m6Fo1v4/q0uO5qOE3Nh3TrheTMpSFLkwHFn2OQl0vDAiY3UN0kmjrK84ArP5EVXEvIY6+QDds9Jxhy8Nhzf6UNtvPaIO6dcvMRlJTEnYxz7bZWJ6QbXBeZlcoGD2bkA22FnO3KuhPHAAWNpwrxODKjGlrKhakaybZODW5sDwl/30ofpLu1+h+j7QwqvHw8Cx1B9ePwdBTFd3XvgwzPoahgiP5w4R6NzPARL+qSQQZA9rYMk/2VRiDekHi5K29geaOsbYecpoAW4nV63FiK7BYdzS7CLP8IjgFsEGe6adpnabWMWoN1G299/ABrcWqSTDwAA");
+        line base = default.targetBlockLocation + vec(0, 20, 0);
+        b["Origin"] = [base.x, base.y, base.z];
+        buildOne(b);
+        wait(2);
+        line probe = base + vec(9, 1, 8);
+        line m = game.getBlockMaterial(probe);
+        line got = game.getAllBlockData(probe, hideDefault="False");
+        default.sendMessage(s"<yellow>buildOne -></yellow> %var(m) %var(got) <gray>(want tuff_brick_stairs facing=south)</gray>");
     } else if (event.commandEquals("buildmap")) {
-        default.sendMessage(s"<aqua>rebuilding spawn map (this takes a few seconds)…</aqua>");
+        default.sendMessage(s"<aqua>rebuilding spawn map: terrain first, your regions last. This takes a while, stay in play mode until it says done.</aqua>");
         buildSpawnMap();
     }
 }
 
-/** Body of the /capture <n1> <n2> <n3> command. */
-function captureRegion() {
+/** Body of @send <name>. */
+function sendRegion() {
     line args: list = event.commandArguments;
-    if (args.len() < 3) {
-        default.sendMessage(s"<red>usage: /capture n1 n2 n3</red>");
+    line name: str = "";
+    if (args.len() > 0) {
+        name = args[args.len()] as str;
+    }
+    // commandArguments may or may not include the command word itself
+    if (name == "" || name.setCase(case="lowercase") == "send") {
+        default.sendMessage(s"<red>usage: @send <region_name></red>");
         return;
     }
-    line n1 = num.parse(args[1] as str);
-    line n2 = num.parse(args[2] as str);
-    line n3 = num.parse(args[3] as str);
+    line base: str = global "captureUrl";
+    line a = saved "capA %uuid";
+    line b = saved "capB %uuid";
+    if (a == 0 || b == 0) {
+        default.sendMessage(s"<red>set both corners with the wand first (@wand)</red>");
+        return;
+    }
+    default.sendMessage(s"<aqua>sending region '%var(name)'…</aqua>");
+    captureRegion(a, b, 16, 16, 16, base + "/upload/" + name);
+}
 
-    line minLoc = saved "capMin %uuid" as loc;
-    line maxLoc = saved "capMax %uuid" as loc;
-    line xmin = minLoc.x;
-    line ymin = minLoc.y;
-    line zmin = minLoc.z;
-    line xmax = maxLoc.x;
-    line ymax = maxLoc.y;
-    line zmax = maxLoc.z;
-    if (xmax < xmin) { line t = xmin; xmin = xmax; xmax = t; }
-    if (ymax < ymin) { line t = ymin; ymin = ymax; ymax = t; }
-    if (zmax < zmin) { line t = zmin; zmin = zmax; zmax = t; }
+/** Offload the box between two corner locations (any two opposite corners). */
+function captureRegion(corner1: loc, corner2: loc, n1: num, n2: num, n3: num, url: str) {
+    line xmin = num.min(corner1.x, corner2.x);
+    line ymin = num.min(corner1.y, corner2.y);
+    line zmin = num.min(corner1.z, corner2.z);
+    line xmax = num.max(corner1.x, corner2.x);
+    line ymax = num.max(corner1.y, corner2.y);
+    line zmax = num.max(corner1.z, corner2.z);
+    line chunkUrl = url + "/chunk";
 
     // count chunks first so each POST can carry the total
     line totalChunks = (num.floor((zmax - zmin) / n3) + 1)
@@ -68,7 +157,7 @@ function captureRegion() {
         * (num.floor((xmax - xmin) / n1) + 1);
     global "captureTotal" = totalChunks;
     global "captureChunkIdx" = 0;
-    line chunkCount = 0;
+    global "captureSentOk" = 0;
 
     for (line zi of range(0, num.floor((zmax - zmin) / n3))) {
         line z0 = zmin + zi * n3;
@@ -82,12 +171,14 @@ function captureRegion() {
                 line x0 = xmin + xi * n1;
                 line sx = n1;
                 if (x0 + sx - 1 > xmax) { sx = xmax - x0 + 1; }
-                sendChunk(loc(x0, y0, z0), sx, sy, sz, global "captureUrl");
-                chunkCount++;
+                global "captureChunkIdx" += 1;
+                wait(1);   // rate limit: at most one web request per tick
+                sendChunk(loc(x0, y0, z0), sx, sy, sz, chunkUrl);
             }
         }
     }
-    default.sendMessage(s"<aqua>sent %chunkCount of %totalChunks chunks</aqua>");
+    line sent = global "captureSentOk";
+    default.sendMessage(s"<aqua>sent %var(sent) of %var(totalChunks) chunks</aqua>");
 }
 
 /** Serialize + compress one sub-region and POST one chunk. */
@@ -103,13 +194,11 @@ function sendChunk(origin: loc, nx: num, ny: num, nz: num, url: str) {
                 line l = origin + vec(x - 1, y - 1, z - 1);
                 line name = game.getBlockMaterial(l);
                 if (name == "") { name = "air"; }
-                line data = game.getAllBlockData(l) as dict;
-                line parts: list[str] = [];
-                for (line k, line v of data) {
-                    parts.append(k + "=" + (v as str));
-                }
-                if (parts.len() > 0) {
-                    name = name + "|" + parts.join(",");
+                // block states come back as one string: "facing=west,half=top,..."
+                line states: str = game.getAllBlockData(l) as str;
+                // blocks with no states come back as 0
+                if (states != "" && states != "0") {
+                    name = name + "|" + states;
                 }
                 if (name == last) {
                     run++;
@@ -132,10 +221,23 @@ function sendChunk(origin: loc, nx: num, ny: num, nz: num, url: str) {
     line jsonText = var.toJSON(build);
     line jsonBytes: list[num] = str.toBytes(jsonText as str) as list[num];
     line gzBytes: list[num] = str.gzipCompress(jsonBytes) as list[num];
-    line b64: str = str.base64Encode(gzBytes) as str;
+    // base64Encode returns the Base64 text as bytes, not a string
+    line b64Bytes: list[num] = str.base64Encode(gzBytes) as list[num];
+    line b64: str = str.fromBytes(b64Bytes, charset="ASCII");
 
     line body = "{\"i\":" + global "captureChunkIdx" + ",\"total\":" + global "captureTotal" + ",\"data\":\"" + b64 + "\"}";
-    game.sendWebRequest(url, body, method="Post", contentType="application/json");
+    // DF drops web requests past its rate limit without telling us, so read
+    // the receiver's reply and retry with a growing pause until it says 200
+    repeat (line attempt to 8) {
+        line resp = var.getWebResponse(url, body, method="Post", contentType="application/json") as dict;
+        if (resp["status"] == 200) {
+            global "captureSentOk" += 1;
+            return;
+        }
+        wait(attempt * 20);
+    }
+    line i = global "captureChunkIdx";
+    default.sendMessage(s"<red>chunk %var(i) failed after 8 tries</red>");
 }
 
 /** Append one RLE token ([count, idx] or bare idx) resolving the cache index.

@@ -6,9 +6,10 @@
 # The build strings are split across many small functions on purpose: one
 # function holding thousands of strings blows past the constant data a single
 # DF template can carry. Each data function holds at most --per strings
-# (default 130), and stage functions hand those groups to feedBuilds().
+# (default 100), and stage functions hand those groups to feedBuilds().
 #
-# Usage: gen_spawnbuilds.py [--send] [--per N] [--stage N] [captures-token-dir]
+# Usage: gen_spawnbuilds.py [--send] [--per N] [--stage N] [capture-dir ...]
+# Several capture dirs are concatenated and placed in the order given.
 
 import os
 import re
@@ -23,7 +24,16 @@ CHECK = os.path.expanduser("~/.claude/skills/terracotta/scripts/tc-check.sh")
 SEND = os.path.expanduser("~/.claude/skills/terracotta/scripts/tc-send.py")
 MODE = os.path.expanduser("~/.claude/skills/terracotta/scripts/tc-mode.py")
 
-rest = [a for a in sys.argv[1:] if not a.startswith("--")]
+VALUE_FLAGS = {"--per", "--stage"}
+rest = []
+_skip = False
+for _a in sys.argv[1:]:
+    if _skip:
+        _skip = False
+    elif _a in VALUE_FLAGS:
+        _skip = True
+    elif not _a.startswith("--"):
+        rest.append(_a)
 send = "--send" in sys.argv[1:]
 
 
@@ -34,42 +44,53 @@ def flag(name, default):
     return default
 
 
-PER = max(1, flag("--per", 130))       # build strings per data function
+PER = max(1, flag("--per", 100))       # build strings per data function
 STAGE = max(1, flag("--stage", 8))     # feedBuilds calls per stage function
 
 if rest:
-    src_dir = os.path.expanduser(rest[0])
+    src_dirs = [os.path.expanduser(r) for r in rest]
 else:
     if not os.path.isdir(CAPTURES):
         sys.exit(f"no captures dir: {CAPTURES}")
-    src_dir = max(
+    src_dirs = [max(
         os.path.join(CAPTURES, d) for d in os.listdir(CAPTURES)
         if os.path.isdir(os.path.join(CAPTURES, d))
-    )
+    )]
 
-chunks = {}
-total = None
-for f in sorted(os.listdir(src_dir)):
-    m = re.fullmatch(r"chunk_(\d+)\.json", f)
-    if not m:
-        continue
-    with open(os.path.join(src_dir, f)) as fh:
-        payload = json.load(fh)
-    i, total = int(payload["i"]), int(payload["total"])
-    chunks[i] = payload["data"]
 
-extra = sorted(i for i in chunks if total and i > total)
-if extra:
-    print(f"dropping {len(extra)} stale chunks beyond total={total}")
-    for i in extra:
-        del chunks[i]
-if not chunks:
-    sys.exit(f"no chunk files in {src_dir}")
-missing = [i for i in range(1, (total or 0) + 1) if i not in chunks]
-if missing:
-    print(f"WARNING missing chunks: {missing} — writing partial build list anyway")
+def load_dir(src_dir):
+    """Build strings of one capture dir, in chunk order."""
+    chunks = {}
+    total = None
+    for f in sorted(os.listdir(src_dir)):
+        m = re.fullmatch(r"chunk_(\d+)\.json", f)
+        if not m:
+            continue
+        with open(os.path.join(src_dir, f)) as fh:
+            payload = json.load(fh)
+        i, total = int(payload["i"]), int(payload["total"])
+        chunks[i] = payload["data"]
 
-data = [chunks[i] for i in sorted(chunks)]
+    extra = sorted(i for i in chunks if total and i > total)
+    if extra:
+        print(f"{src_dir}: dropping {len(extra)} stale chunks beyond total={total}")
+        for i in extra:
+            del chunks[i]
+    if not chunks:
+        sys.exit(f"no chunk files in {src_dir}")
+    missing = [i for i in range(1, (total or 0) + 1) if i not in chunks]
+    if missing:
+        print(f"{src_dir}: WARNING missing chunks: {missing} — writing partial build list anyway")
+    print(f"{src_dir}: {len(chunks)} builds")
+    return [chunks[i] for i in sorted(chunks)]
+
+
+# regions are placed in the order given on the command line
+data = []
+for d in src_dirs:
+    if not os.path.isdir(d):
+        sys.exit(f"not a capture dir: {d}")
+    data += load_dir(d)
 groups = [data[i:i + PER] for i in range(0, len(data), PER)]
 stages = [list(range(g, min(g + STAGE, len(groups))))
           for g in range(0, len(groups), STAGE)]
@@ -97,10 +118,14 @@ with open(OUT_TC, "w") as f:
         for gi in stg:
             f.write(f"    feedBuilds(spawnBuilds{gi:04d}());\n")
         f.write("}\n\n")
-    f.write("/** Build the whole spawn map, in chunk order. */\n")
+    f.write("/** Build the whole spawn map, in chunk order. Reports progress, since\n"
+            "    it runs long and switching to dev mode stops it part-way. */\n")
     f.write("function buildSpawnMap() {\n")
     for si in range(len(stages)):
+        done = min(len(data), (si + 1) * STAGE * PER)
         f.write(f"    stage{si:04d}();\n")
+        f.write(f'    default.sendActionBar(s"<aqua>spawn map: {done}/{len(data)} builds placed</aqua>");\n')
+    f.write(f'    default.sendMessage(s"<green>spawn map done: {len(data)} builds placed.</green>");\n')
     f.write("}\n")
 
 print(f"wrote {OUT_TC}: {len(data)} builds in {len(groups)} data functions "

@@ -1,44 +1,48 @@
 #!/usr/bin/env bash
-# Starts the local receiver + a cloudflared tunnel and prints the /seturl
-# line to type in-game. Pair with src/capture/capture.tc in-game commands:
-#   /capturemin  /capturemax  /seturl <url from below>  /capture n1 n2 n3
-# After capturing, run tools/gen_spawnbuilds.py [--send] to write the build
-# strings into src/generated/spawnBuilds.tc.
+# Starts the local capture receiver and makes sure the named cloudflared
+# tunnel (~/.cloudflared/config.yml) is up, so
+#   https://capture.harrylarrious.com  ->  http://localhost:8010
+# The plot has that URL hardcoded (gameevent startup sets global "captureUrl",
+# DF blocks URLs typed in chat). In-game, with the capture wand (@wand):
+#   left-click corner 1, right-click corner 2, then  @send <region_name>
+# After capturing, run tools/gen_spawnbuilds.py --send tools/captures/<region_name>
+# to write the build strings into src/generated/spawnBuilds.tc.
 
 set -uo pipefail
 
-PORT="${1:-8010}"
-OUT=/tmp/opencode/capture-tunnel.log
+PORT=8010   # must match the capture.harrylarrious.com ingress rule
+URL=https://capture.harrylarrious.com
+TUNNEL_LOG="$HOME/.cloudflared/tunnel-user.log"
 
 command -v cloudflared >/dev/null || { echo "install cloudflared"; exit 2; }
 
 python3 tools/receiver.py "$PORT" &
 RECEIVER=$!
-sleep 1
+TUNNEL=""
 
-cloudflared tunnel --url "http://localhost:$PORT" > "$OUT" 2>&1 &
-TUNNEL=$!
+# the named tunnel also serves other *.harrylarrious.com hosts: start it only
+# if it is not already running, and leave a pre-existing one alone on exit
+if ! pgrep -f "cloudflared.* tunnel .*run" >/dev/null; then
+    cloudflared tunnel --logfile "$TUNNEL_LOG" run >/dev/null 2>&1 &
+    TUNNEL=$!
+fi
 trap 'kill $RECEIVER $TUNNEL 2>/dev/null' EXIT
 
-# wait for the trycloudflare URL
-url=""
+# wait until a request goes all the way through the tunnel to the receiver
+ok=""
 for _ in $(seq 1 30); do
-    url=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$OUT" | head -1)
-    [ -n "$url" ] && break
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/upload/ping/status")" = 200 ]; then
+        ok=1; break
+    fi
     sleep 1
 done
-[ -z "$url" ] && { echo "tunnel URL did not appear; tail $OUT"; exit 2; }
+[ -z "$ok" ] && { echo "$URL is not reaching the receiver; tail $TUNNEL_LOG"; exit 2; }
 
-# capture session token = date+time; receiver hashes it
-token="cap$(date +%Y%m%d-%H%M%S)"
-
-echo "Tunnel up. Type these in chat, one at a time:"
+echo "Receiver up at $URL (port $PORT)."
+echo "In-game: @wand, left-click corner 1, right-click corner 2, then"
+echo "  @send <region_name>      (letters, digits, - and _ only)"
 echo
-echo "  /seturl $url/upload/$token"
-echo
-echo "then mark corners and capture, e.g.:"
-echo "  /capturemin   /capturemax   /capture 16 16 32"
-echo
-echo "When it says 'sent N of N chunks', run:  tools/gen_spawnbuilds.py --send"
-echo "Receiver + tunnel stay up until you stop this script (Ctrl+C exits cleanly)."
-wait
+echo "Chunks land in tools/captures/<region_name>/. When it says 'sent N of N chunks', run:"
+echo "  tools/gen_spawnbuilds.py --send tools/captures/<region_name>"
+echo "Stop this script (Ctrl+C) to stop the receiver."
+wait $RECEIVER
