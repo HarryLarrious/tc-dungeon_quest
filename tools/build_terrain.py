@@ -139,6 +139,19 @@ MOSSY_COBBLE = block("mossy_cobblestone")
 LILY = block("lily_pad")
 CANE = block("sugar_cane")
 VINE = block("vine|east=true")                              # hangs on the block to its east
+# scatter: rocks, fallen logs, bushes, flowers, tall foliage, leaf litter
+COBBLE = block("cobblestone")
+MOSS_CARPET = block("moss_carpet")
+MUSHROOMS = [block("brown_mushroom"), block("red_mushroom")]
+AZALEA = block("azalea_leaves|persistent=true")
+AZALEA_FLOWER = block("flowering_azalea_leaves|persistent=true")
+BERRIES = block("sweet_berry_bush|age=3")
+FLOWERS = [block(n) for n in ("allium", "cornflower", "oxeye_daisy", "azure_bluet", "dandelion", "poppy")]
+DIRS = ("north", "east", "south", "west")
+WILDFLOWERS = [block(f"wildflowers|flower_amount={a},facing={f}") for a in (2, 3, 4) for f in DIRS]
+LITTER = [block(f"leaf_litter|segment_amount={a},facing={f}") for a in (1, 2, 3, 4) for f in DIRS]
+TALL = [(block("tall_grass|half=lower"), block("tall_grass|half=upper")),
+        (block("large_fern|half=lower"), block("large_fern|half=upper"))]
 
 
 # -------------------------------------------------------------------- noise
@@ -393,7 +406,7 @@ if _falls is not None:
         elif d <= hw + 12:
             # river valley sides: ease from the waterline up to the old ground,
             # never steeper than ~1 block per block, so no bare cut banks
-            cap = lv + 1 + int((d - hw) * 0.8 + 0.5)
+            cap = lv + int((d - hw) * 0.8 + 0.5)               # flush with the water at the edge
             if height[k] > cap:
                 height[k] = cap
 
@@ -408,7 +421,7 @@ if _falls is not None:
                 height[k] = min(height[k], bed)
                 water_top[k] = WP
             elif d <= PR + 5:
-                cap = WP + 1 + int((d - PR) * 0.8)
+                cap = WP + int((d - PR) * 0.8 + 0.5)            # flush with the water at the edge
                 if height[k] > cap:
                     height[k] = cap
 
@@ -443,6 +456,80 @@ if _falls is not None:
     FALLS = (fx, FZ0, FZ1, WP, T)
     print(f"waterfall at x={fx}, z={FZ0}..{FZ1}: drops {T - WP} blocks into a pond "
           f"at x={PCX}, z={PCZ} (surface y={WP}); river {len(pts) // 2} blocks to the sea")
+
+# ---------------------------------------------------------------- hollow ponds
+# Low hollows inland (ground within a block of sea level, not connected to the
+# ocean) would otherwise come out as odd patches of beach sand. Fill each one
+# with a small pond instead: surface one below the surrounding ground, bed
+# deepening towards the middle.
+from collections import deque
+low = bytearray(1 if (height[i] <= SEA + 1 and not water_top[i]) else 0 for i in range(W * D))
+seen = bytearray(W * D)
+q = deque(i for i in range(W * D) if height[i] < SEA and i % W < 5)   # the ocean, from the west edge
+for i in q:
+    seen[i] = 1
+while q:
+    i = q.popleft()
+    x, z = i % W, i // W
+    for j in ((i - 1) if x else -1, (i + 1) if x < W - 1 else -1, (i - W) if z else -1, (i + W) if z < D - 1 else -1):
+        if j >= 0 and not seen[j] and (low[j] or height[j] < SEA):
+            seen[j] = 1
+            q.append(j)
+coastal = bytes(seen)                                       # low ground that reaches the ocean: beaches
+n_hollows = 0
+for start in range(W * D):
+    if not low[start] or seen[start]:
+        continue
+    comp = []
+    q = deque([start])
+    seen[start] = 1
+    while q:
+        i = q.popleft()
+        comp.append(i)
+        x, z = i % W, i // W
+        for j in ((i - 1) if x else -1, (i + 1) if x < W - 1 else -1, (i - W) if z else -1, (i + W) if z < D - 1 else -1):
+            if j >= 0 and not seen[j] and low[j]:
+                seen[j] = 1
+                q.append(j)
+    comp_set = set(comp)
+    surface = SEA + 1
+    # distance to the hollow's edge, so the bed deepens towards the middle
+    dist = {i: 0 for i in comp if any(n not in comp_set for n in (i - 1, i + 1, i - W, i + W))}
+    q = deque(dist)
+    while q:
+        i = q.popleft()
+        for n in (i - 1, i + 1, i - W, i + W):
+            if n in comp_set and n not in dist:
+                dist[n] = dist[i] + 1
+                q.append(n)
+    for i in comp:
+        x, z = i % W, i // W
+        depth = 1 + min(2, dist.get(i, 0) // 2) + (1 if h2(x, z, seed + 420) < 0.2 and dist.get(i, 0) > 1 else 0)
+        height[i] = min(height[i], surface - depth)
+        water_top[i] = surface
+    # ease the banks: ground flush with the water at the edge, rising a block
+    # per step outward, so there's no dirt lip round the pond
+    ring = {}
+    q = deque()
+    for i in comp:
+        for n in (i - 1, i + 1, i - W, i + W):
+            if 0 <= n < W * D and n not in comp_set and n not in ring:
+                ring[n] = 1
+                q.append(n)
+    while q:
+        i = q.popleft()
+        if ring[i] >= 3:
+            continue
+        for n in (i - 1, i + 1, i - W, i + W):
+            if 0 <= n < W * D and n not in comp_set and n not in ring:
+                ring[n] = ring[i] + 1
+                q.append(n)
+    for i, step in ring.items():
+        if not water_top[i]:
+            height[i] = min(height[i], surface + step - 1)
+    n_hollows += 1
+if n_hollows:
+    print(f"{n_hollows} inland hollow(s) filled as ponds")
 
 # steepness of every column (max drop to a 4-neighbour)
 slope = bytearray(W * D)
@@ -487,7 +574,7 @@ def pick_top(h, sl, x, z):
             return None
         r = h2(x, z, seed + 21)
         return GRAVEL if r < 0.18 else CLAY if r < 0.28 else SAND
-    if h <= SEA + 1:                                        # beach
+    if h <= SEA + 1 and coastal[z * W + x]:                 # beach (inland low ground stays grassy)
         return None if sl >= 3 else SAND
     rel = h - SEA
     if rel > 55:
@@ -895,6 +982,190 @@ for gz in range(0, D, TREE_CELL):
         grow(kind, x, z, g, cell_rng)
         n_trees[kind] += 1
         tree_list.append((kind, x, g, z))
+
+
+# ------------------------------------------------------------- rocks + foliage
+# Small hand-made-looking details scattered over the land, each from its own
+# seed: mossy boulders (alone or in little outcrops), fallen poplar logs with
+# moss and mushrooms, azalea bushes and berry bushes, flower patches, tall
+# grass and large ferns, and leaf litter under the trees.
+SCATTER_FREE = TREE_FREE | {GRASS_SLAB, SAND_SLAB}
+WALKABLE = (GRASS, MOSS, COARSE)
+
+
+def vat(x, y, z):
+    return vol[(z * YB + (y - Y0)) * W + x]
+
+
+def site_ok(x, z, tops_ok=WALKABLE, max_slope=1, margin=1):
+    if not (margin <= x < W - margin and margin <= z < D - margin):
+        return False
+    if TOWN[0] <= x <= TOWN[2] and TOWN[1] <= z <= TOWN[3]:
+        return False
+    i = z * W + x
+    if tops[i] not in tops_ok or slope[i] > max_slope or water_top[i]:
+        return False
+    if not args.no_pads and pad_weight(x, z) > 0:
+        return False
+    if any(water_top[i + d] for d in (-1, 1, -W, W)):
+        return False
+    return vat(x, height[i] + 1, z) in SCATTER_FREE
+
+
+def boulder(cx, cz, g, rng, scale=1.0):
+    rx, ry, rz = (rng.uniform(1.1, 2.4) * scale, rng.uniform(0.9, 1.7) * scale,
+                  rng.uniform(1.1, 2.4) * scale)
+    cy = g + ry * 0.25                                  # sunk into the ground a little
+    for dz in range(-3, 4):
+        for dx in range(-3, 4):
+            for dy in range(-2, 4):
+                e = (dx / rx) ** 2 + ((dy - (cy - g)) / ry) ** 2 + (dz / rz) ** 2
+                e += (h2(cx * 7 + dx, cz * 7 + dz, dy + 31) - 0.5) * 0.6
+                if e > 1:
+                    continue
+                x, y, z = cx + dx, g + dy, cz + dz
+                if not (0 <= x < W and 0 <= z < D):
+                    continue
+                if y > height[z * W + x] and vat(x, y, z) not in SCATTER_FREE:
+                    continue
+                top = e > 0.45 and dy >= (cy - g)           # upper shell
+                r = rng.random()
+                if top:
+                    m = MOSSY_COBBLE if r < 0.45 else MOSS if r < 0.6 else STONE if r < 0.8 else ANDESITE
+                else:
+                    m = STONE if r < 0.4 else ANDESITE if r < 0.65 else COBBLE if r < 0.8 else TUFF
+                put(x, y, z, m)
+    # moss carpet on some of the tops
+    for dz in range(-3, 4):
+        for dx in range(-3, 4):
+            x, z = cx + dx, cz + dz
+            if not (0 <= x < W and 0 <= z < D):
+                continue
+            for y in range(g + 4, g - 1, -1):
+                if vat(x, y, z) in (STONE, ANDESITE, MOSSY_COBBLE, MOSS, COBBLE, TUFF):
+                    if vat(x, y + 1, z) == AIR and rng.random() < 0.3:
+                        put(x, y + 1, z, MOSS_CARPET)
+                    break
+
+
+def fallen_log(cx, cz, g, rng):
+    ax = rng.random() < 0.5
+    n = rng.randint(4, 7)
+    cells = [(cx + k, cz) if ax else (cx, cz + k) for k in range(n)]
+    if any(not (0 <= x < W and 0 <= z < D) or height[z * W + x] != g
+           or vat(x, g + 1, z) not in SCATTER_FREE for x, z in cells):
+        return False
+    for k, (x, z) in enumerate(cells):
+        put(x, g + 1, z, LOG_X if ax else LOG_Z)
+        if rng.random() < 0.45:
+            put(x, g + 2, z, MOSS_CARPET)
+        # mushrooms and litter along the sides
+        for sx, sz in (((0, 1), (0, -1)) if ax else ((1, 0), (-1, 0))):
+            x2, z2 = x + sx, z + sz
+            if 0 <= x2 < W and 0 <= z2 < D and height[z2 * W + x2] == g and vat(x2, g + 1, z2) in SCATTER_FREE:
+                r = rng.random()
+                if r < 0.18:
+                    put(x2, g + 1, z2, rng.choice(MUSHROOMS))
+                elif r < 0.45:
+                    put(x2, g + 1, z2, rng.choice(LITTER))
+    return True
+
+
+def bush(cx, cz, g, rng):
+    if rng.random() < 0.25:
+        put(cx, g + 1, cz, BERRIES)
+        return
+    r0 = rng.uniform(0.9, 1.6)
+    for dz in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            for dy in (1, 2):
+                d = math.hypot(dx, dz) + (dy - 1) * 0.9
+                if d > r0 + (h2(cx + dx, cz + dz, dy + 77) - 0.5) * 0.6:
+                    continue
+                x, z = cx + dx, cz + dz
+                gy = height[z * W + x]
+                if 0 <= x < W and 0 <= z < D and gy + dy - 1 <= g + 1 and vat(x, gy + dy, z) in SCATTER_FREE:
+                    put(x, gy + dy, z, AZALEA_FLOWER if rng.random() < 0.25 else AZALEA)
+
+
+def flower_patch(cx, cz, rng):
+    kind = rng.choice(FLOWERS)
+    R = rng.uniform(1.8, 3.6)
+    for dz in range(-4, 5):
+        for dx in range(-4, 5):
+            x, z = cx + dx, cz + dz
+            if math.hypot(dx, dz) > R + (h2(x, z, seed + 430) - 0.5) * 1.5:
+                continue
+            if site_ok(x, z) and rng.random() < 0.55:
+                g = height[z * W + x]
+                put(x, g + 1, z, rng.choice(WILDFLOWERS) if rng.random() < 0.45 else kind)
+
+
+n_scatter = {"boulders": 0, "logs": 0, "bushes": 0, "flower patches": 0, "tall plants": 0, "leaf litter": 0}
+rng_s = random.Random(seed + 431)
+# boulders: single or a little outcrop, more on rough and higher ground
+for gz in range(0, D, 11):
+    for gx in range(0, W, 11):
+        x, z = gx + rng_s.randrange(11), gz + rng_s.randrange(11)
+        if not site_ok(x, z, tops_ok=WALKABLE + (GRAVEL, SAND), max_slope=3, margin=4):
+            continue
+        g = height[z * W + x]
+        rough = fbm(x, z, seed + 432, 40, 2)
+        if rng_s.random() > 0.15 + 0.5 * ss((rough - 0.45) / 0.2) + (0.15 if slope[z * W + x] >= 2 else 0):
+            continue
+        boulder(x, z, g, rng_s, scale=1.0 if rng_s.random() < 0.7 else 1.35)
+        n_scatter["boulders"] += 1
+        if rng_s.random() < 0.35:                               # outcrop: a couple of smaller ones
+            for _ in range(rng_s.randint(1, 3)):
+                x2, z2 = x + rng_s.randint(-4, 4), z + rng_s.randint(-4, 4)
+                if site_ok(x2, z2, tops_ok=WALKABLE + (GRAVEL, SAND), max_slope=3, margin=4):
+                    boulder(x2, z2, height[z2 * W + x2], rng_s, scale=0.6)
+                    n_scatter["boulders"] += 1
+# fallen logs, mostly inside the groves
+for gz in range(0, D, 12):
+    for gx in range(0, W, 12):
+        x, z = gx + rng_s.randrange(12), gz + rng_s.randrange(12)
+        if site_ok(x, z, margin=8) and fbm(x, z, seed + 101, 55, 3) > 0.42 and rng_s.random() < 0.75:
+            if fallen_log(x, z, height[z * W + x], rng_s):
+                n_scatter["logs"] += 1
+# bushes
+for gz in range(0, D, 7):
+    for gx in range(0, W, 7):
+        x, z = gx + rng_s.randrange(7), gz + rng_s.randrange(7)
+        if site_ok(x, z, margin=2) and rng_s.random() < 0.28:
+            bush(x, z, height[z * W + x], rng_s)
+            n_scatter["bushes"] += 1
+# flower patches in the open meadows
+for gz in range(0, D, 15):
+    for gx in range(0, W, 15):
+        x, z = gx + rng_s.randrange(15), gz + rng_s.randrange(15)
+        if site_ok(x, z, margin=5) and fbm(x, z, seed + 101, 55, 3) < 0.5 and rng_s.random() < 0.55:
+            flower_patch(x, z, rng_s)
+            n_scatter["flower patches"] += 1
+# tall grass / large ferns (two blocks tall), and leaf litter under the trees
+for z in range(1, D - 1):
+    for x in range(1, W - 1):
+        if not site_ok(x, z):
+            continue
+        g = height[z * W + x]
+        if vat(x, g + 2, z) != AIR:
+            continue
+        r = h2(x, z, seed + 433)
+        if r < 0.018:
+            lo, hi = TALL[0] if r < 0.011 else TALL[1]
+            put(x, g + 1, z, lo)
+            put(x, g + 2, z, hi)
+            n_scatter["tall plants"] += 1
+for kind, x0, g0, z0 in tree_list:
+    if kind == "young":
+        continue
+    for dz in range(-4, 5):
+        for dx in range(-4, 5):
+            x, z = x0 + dx, z0 + dz
+            if (dx or dz) and site_ok(x, z) and h2(x, z, seed + 434) < 0.33 - math.hypot(dx, dz) * 0.04:
+                put(x, height[z * W + x] + 1, z, rng_s.choice(LITTER))
+                n_scatter["leaf litter"] += 1
+print("scatter:", n_scatter)
 
 # ------------------------------------------------------------------ preview
 if args.preview:
