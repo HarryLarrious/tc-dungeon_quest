@@ -273,6 +273,17 @@ def pad_weight(x, z):
             w = max(w, 1 - ss(dd / PAD_BLEND))
     return w
 
+# wizard tower site: flat ground at its own level, blended into the slope
+TOWER = (216, 128)
+TOWER_L = 81
+TOWER_FLAT, TOWER_BLEND = 9.0, 8.0
+
+
+def tower_weight(x, z):
+    d = math.hypot(x - TOWER[0], z - TOWER[1]) - TOWER_FLAT
+    return 1.0 if d <= 0 else (1 - ss(d / TOWER_BLEND)) if d < TOWER_BLEND else 0.0
+
+
 # ---------------------------------------------------------------- heightmap
 height = array.array("h", [0] * (W * D))
 
@@ -309,6 +320,9 @@ for z in range(D):
             pw = pad_weight(x, z)
             if pw > 0:
                 h = h * (1 - pw) + L * pw                   # level the building sites
+        tw = tower_weight(x, z)
+        if tw > 0:
+            h = h * (1 - tw) + TOWER_L * tw
         if h > CAP:
             h = CAP + 14 * (1 - math.exp(-(h - CAP) / 14.0))
         height[z * W + x] = max(Y0 + 1, min(TOP - 1, int(round(h))))
@@ -818,6 +832,57 @@ if FALLS is not None:
                 for k in range(1 + int(h2(x, z, seed + 412) * 3)):
                     put(x, h + 1 + k, z, CANE)
 
+# ------------------------------------------------- path: tower -> statue
+# A worn footpath winding through the trees from the wizard tower's door to the
+# east edge of the statue plaza. Follows the ground; ragged edges of dirt path,
+# coarse dirt and gravel; a mud-brick half-step wherever it climbs a block, so
+# it can be walked without jumping. Trees and scatter keep clear of it.
+DIRT_PATH = block("dirt_path")
+PATH_STEP = block("mud_brick_slab|type=bottom,waterlogged=false")
+PATH_A = (TOWER[0] - 15, TOWER[1])                          # where the tower's own path ends
+PATH_B = (153, 150)                                         # east edge of the statue plaza
+path_pts = []
+_n = int(math.hypot(PATH_B[0] - PATH_A[0], PATH_B[1] - PATH_A[1]) * 2)
+_ux, _uz = (PATH_B[0] - PATH_A[0]) / _n, (PATH_B[1] - PATH_A[1]) / _n
+_L = math.hypot(_ux, _uz)
+_px, _pz = -_uz / _L, _ux / _L                              # unit perpendicular
+for k in range(_n + 1):
+    t = k / _n
+    off = (6.5 * math.sin(t * 2 * math.pi * 1.4 + 0.7) + (fbm(k * 0.5, 0, seed + 440, 14, 2) - 0.5) * 6) * math.sin(math.pi * t)
+    path_pts.append((PATH_A[0] + _ux * k + _px * off, PATH_A[1] + _uz * k + _pz * off))
+path_dist = {}                                              # column -> distance to the centreline
+for (px, pz) in path_pts:
+    for dz in range(-8, 9):
+        for dx in range(-8, 9):
+            x, z = int(round(px)) + dx, int(round(pz)) + dz
+            if 0 <= x < W and 0 <= z < D:
+                d = math.hypot(x - px, z - pz)
+                i = z * W + x
+                if d < path_dist.get(i, 99):
+                    path_dist[i] = d
+n_path = 0
+for i, d in path_dist.items():
+    x, z = i % W, i // W
+    if d > 1.6 + (h2(x, z, seed + 441) - 0.5) * 0.9 or water_top[i]:
+        continue
+    h = height[i]
+    r = h2(x, z, seed + 442)
+    put(x, h, z, DIRT_PATH if r < 0.7 else COARSE if r < 0.88 else GRAVEL)
+    tops[i] = DIRT_PATH                                     # keeps slabs, plants and scatter off it
+    for y in range(h + 1, h + 4):                           # clear plants / slabs above
+        put(x, y, z, AIR)
+    n_path += 1
+# half-steps where the path climbs a block
+for i, d in path_dist.items():
+    if tops[i] != DIRT_PATH:
+        continue
+    x, z = i % W, i // W
+    h = height[i]
+    if any(0 <= j < W * D and tops[j] == DIRT_PATH and height[j] == h + 1 for j in (i - 1, i + 1, i - W, i + W)):
+        put(x, h + 1, z, PATH_STEP)
+print(f"footpath tower -> statue: {n_path} columns")
+
+
 # ------------------------------------------------------------------- trees
 # Hand-made-looking pines in autumn poplar colours. Every tree is generated
 # from its own seed, so no two match: whorls of foliage around a log trunk,
@@ -831,8 +896,12 @@ TREE_FREE = {AIR, SHORT_GRASS, FERN, BUSH, DANDELION, POPPY, GRASS_SLAB}
 
 
 def free(x, y, z):
-    return (0 <= x < W and 0 <= z < D and Y0 <= y <= TOP
-            and vol[(z * YB + (y - Y0)) * W + x] in TREE_FREE)
+    if not (0 <= x < W and 0 <= z < D and Y0 <= y <= TOP):
+        return False
+    i = z * W + x
+    if path_dist.get(i, 99) < 2.2 and y <= height[i] + 5:   # footpath headroom: canopy only overhangs up high
+        return False
+    return vol[(z * YB + (y - Y0)) * W + x] in TREE_FREE
 
 
 def leaf_colour(rng, main):
@@ -967,8 +1036,10 @@ for gz in range(0, D, TREE_CELL):
         if any(water_top[min(D - 1, max(0, z + dz)) * W + min(W - 1, max(0, x + dx))]
                for dz in (-3, 0, 3) for dx in (-3, 0, 3)):
             continue
-        if not args.no_pads and pad_weight(x, z) > 0:
+        if (not args.no_pads and pad_weight(x, z) > 0) or tower_weight(x, z) > 0:
             continue
+        if path_dist.get(z * W + x, 99) < 4.0:
+            continue                                        # trunk keeps a couple of blocks off the path edge
         # forest patches: dense groves, open meadows between them
         forest = fbm(x, z, seed + 101, 55, 3)
         if cell_rng.random() > 0.05 + 0.85 * ss((forest - 0.45) / 0.18):
@@ -1005,9 +1076,11 @@ def site_ok(x, z, tops_ok=WALKABLE, max_slope=1, margin=1):
     i = z * W + x
     if tops[i] not in tops_ok or slope[i] > max_slope or water_top[i]:
         return False
-    if not args.no_pads and pad_weight(x, z) > 0:
+    if (not args.no_pads and pad_weight(x, z) > 0) or tower_weight(x, z) > 0:
         return False
     if any(water_top[i + d] for d in (-1, 1, -W, W)):
+        return False
+    if path_dist.get(i, 99) < 3.0:
         return False
     return vat(x, height[i] + 1, z) in SCATTER_FREE
 
@@ -1083,8 +1156,10 @@ def bush(cx, cz, g, rng):
                 if d > r0 + (h2(cx + dx, cz + dz, dy + 77) - 0.5) * 0.6:
                     continue
                 x, z = cx + dx, cz + dz
+                if not (0 <= x < W and 0 <= z < D) or path_dist.get(z * W + x, 99) < 2.2:
+                    continue                                 # never spill onto the footpath
                 gy = height[z * W + x]
-                if 0 <= x < W and 0 <= z < D and gy + dy - 1 <= g + 1 and vat(x, gy + dy, z) in SCATTER_FREE:
+                if gy + dy - 1 <= g + 1 and vat(x, gy + dy, z) in SCATTER_FREE:
                     put(x, gy + dy, z, AZALEA_FLOWER if rng.random() < 0.25 else AZALEA)
 
 
@@ -1101,7 +1176,27 @@ def flower_patch(cx, cz, rng):
                 put(x, g + 1, z, rng.choice(WILDFLOWERS) if rng.random() < 0.45 else kind)
 
 
-n_scatter = {"boulders": 0, "logs": 0, "bushes": 0, "flower patches": 0, "tall plants": 0, "leaf litter": 0}
+n_scatter = {"boulders": 0, "logs": 0, "bushes": 0, "flower patches": 0, "tall plants": 0, "leaf litter": 0,
+             "path-side bushes": 0}
+# bushes and ferns lining both sides of the footpath
+rng_p = random.Random(seed + 445)
+for i, d in sorted(path_dist.items()):
+    if not (2.4 < d < 3.6) or tops[i] not in WALKABLE or water_top[i]:
+        continue
+    x, z = i % W, i // W
+    if tower_weight(x, z) > 0.5 or not (2 <= x < W - 2 and 2 <= z < D - 2):
+        continue
+    g = height[i]
+    if vat(x, g + 1, z) not in SCATTER_FREE | {GRASS_SLAB}:
+        continue
+    r = h2(x, z, seed + 446)
+    if r < 0.10:
+        bush(x, z, g, rng_p)
+        n_scatter["path-side bushes"] += 1
+    elif r < 0.17 and vat(x, g + 2, z) == AIR:
+        lo, hi = TALL[1]
+        put(x, g + 1, z, lo)
+        put(x, g + 2, z, hi)
 rng_s = random.Random(seed + 431)
 # boulders: single or a little outcrop, more on rough and higher ground
 for gz in range(0, D, 11):
@@ -1167,6 +1262,383 @@ for kind, x0, g0, z0 in tree_list:
                 n_scatter["leaf litter"] += 1
 print("scatter:", n_scatter)
 
+
+# --------------------------------------------------------------- wizard tower
+# A crooked old wizard's tower on the east valley floor, under the cliffs by the
+# waterfall. Built block by block like a hand build: weathered mossy base on a
+# stepped plinth, deepslate banding, four buttresses, a side turret, a wrap-
+# around balcony on brackets, windows spiralling up, ivy, an arched door with
+# lantern posts, four furnished floors on a ladder, and a bent wizard-hat roof
+# with an amethyst tip.
+TW = {}
+
+
+def tb(name):
+    if name not in TW:
+        TW[name] = block(name)
+    return TW[name]
+
+
+def toward(dx, dz):
+    """Cardinal direction from a cell towards (dx, dz) away from it."""
+    if abs(dx) >= abs(dz):
+        return "east" if dx > 0 else "west"
+    return "south" if dz > 0 else "north"
+
+
+def smooth_cone(layers, block_for, slab, slab_from=0, hollow=True):
+    """Stacked rings (y, cx, cz, r), bottom to top. Full-block shell (no stair
+    ridges); where a ring steps in, a bottom slab sits on the ledge so the
+    slope reads smooth. block_for(i) picks the shell block for ring i."""
+    for i, (y, ccx, ccz, r) in enumerate(layers):
+        for dz in range(-8, 9):
+            for dx in range(-8, 9):
+                x, z = int(round(ccx)) + dx, int(round(ccz)) + dz
+                d = math.hypot(x - ccx, z - ccz)
+                if d > r:
+                    continue
+                if not hollow or d > r - 1.9 or r < 1.4:
+                    put(x, y, z, block_for(i))
+                else:
+                    put(x, y, z, AIR)
+        if r < 1.4:                                          # solid spine where it gets thin
+            put(int(round(ccx)), y, int(round(ccz)), block_for(i))
+    for i in range(slab_from, len(layers) - 1):
+        y, ccx, ccz, r = layers[i]
+        _, ncx, ncz, nr = layers[i + 1]
+        for dz in range(-8, 9):
+            for dx in range(-8, 9):
+                x, z = int(round(ccx)) + dx, int(round(ccz)) + dz
+                d = math.hypot(x - ccx, z - ccz)
+                if r - 1.0 < d <= r and math.hypot(x - ncx, z - ncz) > nr and vat(x, y + 1, z) == AIR:
+                    put(x, y + 1, z, slab)
+
+
+def build_wizard_tower(cx, cz, g):
+    rng = random.Random(seed + 500)
+    R_OUT, R_IN = 4.45, 3.35                                 # wall ring
+    TOP_WALL = g + 22                                        # top of the shaft
+    FLOORS = [g + 1, g + 8, g + 15, g + 22]                  # floor levels (block y)
+
+    def lean(y):                                             # crooked: drifts one block east-north
+        return (1 if y >= g + 13 else 0), (-1 if y >= g + 19 else 0)
+
+    # clear the site above the plinth
+    for dz in range(-11, 12):
+        for dx in range(-11, 12):
+            if math.hypot(dx, dz) <= 10.5:
+                for y in range(g + 1, g + 46):
+                    put(cx + dx, y, cz + dz, AIR)
+
+    def wall_block(x, y, z):
+        r = rng.random()
+        if y <= g + 4:                                       # weathered, mossy base
+            return tb("mossy_stone_bricks") if r < 0.35 else tb("cracked_stone_bricks") if r < 0.5 else \
+                tb("mossy_cobblestone") if r < 0.6 else tb("stone_bricks")
+        if (y - g) % 7 == 0:                                 # deepslate band at each floor
+            return tb("polished_deepslate")
+        if y >= g + 17:                                      # darker upper storeys
+            return tb("deepslate_bricks") if r < 0.75 else tb("cracked_deepslate_bricks")
+        return tb("stone_bricks") if r < 0.7 else tb("cracked_stone_bricks") if r < 0.82 else \
+            tb("mossy_stone_bricks") if r < 0.92 else tb("deepslate_bricks")
+
+    # plinth: cobble apron, stone-brick ring, outward steps
+    for dz in range(-8, 9):
+        for dx in range(-8, 9):
+            d = math.hypot(dx, dz)
+            x, z = cx + dx, cz + dz
+            if d <= 7.4:
+                put(x, g, z, tb("mossy_cobblestone") if rng.random() < 0.4 else tb("cobblestone"))
+            if d <= 5.4:
+                put(x, g + 1, z, tb("stone_bricks") if rng.random() < 0.8 else tb("mossy_stone_bricks"))
+            elif d <= 6.4:
+                put(x, g + 1, z, tb(f"stone_brick_stairs|facing={toward(-dx, -dz)},half=bottom"))
+
+    # shaft
+    wall_cells = []
+    for y in range(g + 2, TOP_WALL + 1):
+        ox, oz = lean(y)
+        for dz in range(-5, 6):
+            for dx in range(-5, 6):
+                d = math.hypot(dx, dz)
+                x, z = cx + ox + dx, cz + oz + dz
+                if R_IN < d <= R_OUT:
+                    put(x, y, z, wall_block(x, y, z))
+                    wall_cells.append((x, y, z, dx, dz))
+                elif d <= R_IN:
+                    put(x, y, z, AIR)
+    # floors (spruce, with a ladder hole on the east side) and ceilings
+    for fy in FLOORS[1:]:
+        ox, oz = lean(fy)
+        for dz in range(-4, 5):
+            for dx in range(-4, 5):
+                if math.hypot(dx, dz) <= R_IN:
+                    put(cx + ox + dx, fy, cz + oz + dz, tb("spruce_planks"))
+        put(cx + ox + 2, fy, cz + oz, AIR)                   # ladder hole
+    put(cx, g + 1, cz, tb("chiseled_stone_bricks"))           # ground floor centre stone
+    # ladder up the east inner wall, floor to floor (shifts with the lean)
+    for y in range(g + 2, TOP_WALL + 1):
+        ox, oz = lean(y)
+        put(cx + ox + 2, y, cz + oz, tb("ladder|facing=west"))
+        put(cx + ox + 3, y, cz + oz, wall_block(cx + ox + 3, y, cz + oz))
+
+    # buttresses on the diagonals (one diagonal holds the turret instead)
+    for ax, az in ((-1, -1), (-1, 1), (1, 1)):
+        for step, (rr, hh) in enumerate(((4.6, 9), (5.6, 6), (6.5, 3))):
+            x = cx + int(round(ax * rr / 1.414))
+            z = cz + int(round(az * rr / 1.414))
+            for y in range(g + 1, g + 2 + hh):              # from the apron up: nothing floats
+                put(x, y, z, wall_block(x, y, z) if step == 0 else tb("stone_bricks"))
+            put(x, g + 2 + hh, z, tb(f"stone_brick_stairs|facing={toward(-ax, -az)},half=bottom"))
+
+    # side turret (north-east), with its own little hat
+    tx, tz = cx + 4, cz - 4
+    for y in range(g + 1, g + 18):
+        for dz in range(-3, 4):
+            for dx in range(-3, 4):
+                d = math.hypot(dx, dz)
+                if d <= 2.3:
+                    m = AIR if d <= 1.2 and y > g + 1 else wall_block(tx + dx, y, tz + dz)
+                    put(tx + dx, y, tz + dz, m)
+    smooth_cone([(y, tx, tz, 3.0 * (1 - k / 7) + 0.3) for k, y in enumerate(range(g + 18, g + 25))],
+                lambda i: tb("deepslate_tiles"), tb("deepslate_tile_slab|type=bottom,waterlogged=false"),
+                hollow=False)
+    put(tx, g + 25, tz, tb("end_rod|facing=up"))
+    for y in (g + 7, g + 13):                                 # turret slit windows
+        put(tx + 2, y, tz, tb("purple_stained_glass_pane|north=true,south=true"))
+        put(tx, y, tz - 2, tb("purple_stained_glass_pane|east=true,west=true"))
+
+    # windows: two per storey, rotating round the tower so they spiral up
+    for n, fy in enumerate(FLOORS):
+        for k in range(2):
+            ang = n * 1.3 + k * math.pi + 0.6
+            ddx, ddz = math.cos(ang), math.sin(ang)
+            for yy in (fy + 3, fy + 4):
+                ox, oz = lean(yy)
+                x = cx + ox + int(round(ddx * 3.9))
+                z = cz + oz + int(round(ddz * 3.9))
+                if abs(ddx) >= abs(ddz):
+                    put(x, yy, z, tb("purple_stained_glass_pane|north=true,south=true"))
+                else:
+                    put(x, yy, z, tb("purple_stained_glass_pane|east=true,west=true"))
+            ox, oz = lean(fy + 5)
+            x = cx + ox + int(round(ddx * 3.9))
+            z = cz + oz + int(round(ddz * 3.9))
+            put(x, fy + 5, z, tb("chiseled_stone_bricks") if fy < g + 17 else tb("polished_deepslate"))
+
+    # door on the west face, arched, with lantern posts and a worn path
+    dx0 = cx - 4
+    for y in (g + 2, g + 3):
+        put(dx0, y, cz, AIR)
+    put(dx0, g + 2, cz, tb("dark_oak_door|facing=east,half=lower,hinge=left,open=false"))
+    put(dx0, g + 3, cz, tb("dark_oak_door|facing=east,half=upper,hinge=left,open=false"))
+    put(dx0, g + 4, cz, tb("chiseled_stone_bricks"))
+    put(dx0, g + 4, cz - 1, tb("stone_brick_stairs|facing=south,half=top"))
+    put(dx0, g + 4, cz + 1, tb("stone_brick_stairs|facing=north,half=top"))
+    for sz in (-2, 2):
+        put(cx - 7, g + 1, cz + sz, tb("stone_bricks"))
+        put(cx - 7, g + 2, cz + sz, tb("stone_brick_wall|up=true"))
+        put(cx - 7, g + 3, cz + sz, tb("soul_lantern|hanging=false"))
+    for k in range(1, 9):                                    # path out into the valley
+        for sz in (-1, 0, 1):
+            if rng.random() < 0.8 - k * 0.07:
+                x, z = cx - 7 - k, cz + sz
+                gy = height[z * W + x]
+                put(x, gy, z, tb("dirt_path") if rng.random() < 0.6 else tb("coarse_dirt"))
+                put(x, gy + 1, z, AIR)
+                tops[z * W + x] = DIRT_PATH
+
+    # balcony round the third storey, on dark oak brackets
+    by = FLOORS[2]
+    ox, oz = lean(by)
+    fence = set()
+    for dz in range(-7, 8):
+        for dx in range(-7, 8):
+            d = math.hypot(dx, dz)
+            x, z = cx + ox + dx, cz + oz + dz
+            if R_OUT < d <= 6.2:
+                put(x, by, z, tb("spruce_planks"))
+            if 5.4 < d <= 6.2:
+                fence.add((x, z))
+    for (x, z) in fence:
+        st = ",".join(f"{nm}={'true' if (x + ddx, z + ddz) in fence else 'false'}"
+                      for nm, ddx, ddz in (("north", 0, -1), ("south", 0, 1), ("east", 1, 0), ("west", -1, 0)))
+        put(x, by + 1, z, tb(f"dark_oak_fence|{st}"))
+    def solid(x, y, z):
+        return vat(x, y, z) not in (AIR, WATER, FALLING) and vat(x, y, z) not in SCATTER_FREE
+
+    for k in range(8):                                       # brackets: corbels set against the wall
+        ang = k * math.pi / 4 + 0.39
+        for rr in (4.6, 4.9, 5.2, 5.5):                      # first open cell out from the wall
+            x = cx + ox + int(round(math.cos(ang) * rr))
+            z = cz + oz + int(round(math.sin(ang) * rr))
+            if vat(x, by - 1, z) == AIR:
+                break
+        backs = [(nm, x + ddx, z + ddz) for nm, ddx, ddz in
+                 (("east", 1, 0), ("west", -1, 0), ("south", 0, 1), ("north", 0, -1)) if solid(x + ddx, by - 1, z + ddz)]
+        if not backs:
+            continue
+        nm, bx, bz = backs[0]
+        put(x, by - 1, z, tb(f"dark_oak_stairs|facing={nm},half=top"))
+        if solid(bx, by - 2, bz):                            # a second step only where the wall backs it
+            put(x, by - 2, z, tb(f"dark_oak_stairs|facing={nm},half=top"))
+    # balcony door: an opening on the south face
+    for y in (by + 1, by + 2):
+        put(cx + ox, y, cz + oz + 4, AIR)
+    put(cx + ox, by + 3, cz + oz + 4, tb("chiseled_stone_bricks"))
+
+    # roof: a wizard's hat. Flat slab brim, purple hat band, then a tall hollow
+    # cone of deepslate tiles whose tip droops over to the south-west, amethyst on the end
+    ry0 = TOP_WALL + 1
+    hx, hz = lean(ry0)
+    hcx, hcz = cx + hx, cz + hz
+    for dz in range(-8, 9):                                  # brim
+        for dx in range(-8, 9):
+            d = math.hypot(dx, dz)
+            x, z = hcx + dx, hcz + dz
+            if d <= R_IN:
+                put(x, ry0, z, AIR)                          # the attic opens up into the hat
+            elif d <= 5.3:
+                put(x, ry0, z, tb("deepslate_tiles"))
+            elif d <= 6.9 + (h2(x, z, seed + 503) - 0.5) * 0.6:
+                put(x, ry0, z, tb("deepslate_tile_slab|type=bottom,waterlogged=false"))
+            if 5.3 < d <= 6.3:                               # eave trim under the brim
+                put(x, ry0 - 1, z, tb(f"deepslate_tile_stairs|facing={toward(hcx - x, hcz - z)},half=top"))
+    RH = 22
+    layers = []
+    for k in range(1, RH + 1):
+        t = k / RH
+        r = 4.7 * (1 - t) ** 1.05 + 0.4
+        bend = 5.5 * t ** 2.6                                # droop
+        layers.append((ry0 + k, hcx - bend * 0.8, hcz + bend * 0.6, r))
+    smooth_cone(layers, lambda i: tb("purple_terracotta") if i < 2 else tb("deepslate_tiles"),
+                tb("deepslate_tile_slab|type=bottom,waterlogged=false"), slab_from=2)
+    y, ccx, ccz, r = layers[-1]
+    tip = (int(round(ccx)), y, int(round(ccz)))
+    put(tip[0], tip[1] + 1, tip[2], tb("amethyst_block"))
+    put(tip[0], tip[1] + 2, tip[2], tb("amethyst_cluster|facing=up"))
+    # soul lanterns hanging from the brim
+    for ang in (0.4, 2.0, 3.6, 5.2):
+        x = hcx + int(round(math.cos(ang) * 6.0))
+        z = hcz + int(round(math.sin(ang) * 6.0))
+        put(x, ry0 - 1, z, tb("iron_chain|axis=y"))
+        put(x, ry0 - 2, z, tb("soul_lantern|hanging=true"))
+
+    # ivy creeping up the north and west faces
+    for (x, y, z, dx, dz) in wall_cells:
+        if y > g + 16 or not (dz < -2 or dx < -2):
+            continue
+        ox, oz = lean(y)
+        ddx, ddz = x - (cx + ox), z - (cz + oz)
+        if abs(ddx) >= abs(ddz):                             # step straight out of the face, never diagonally
+            nx, nz = x + (1 if ddx > 0 else -1), z
+        else:
+            nx, nz = x, z + (1 if ddz > 0 else -1)
+        if vat(nx, y, nz) != AIR or not solid(x, y, z):
+            continue
+        if h2(x, z, seed + 501) < 0.35 and h2(x, y, seed + 502) < 0.75 - (y - g) * 0.03:
+            put(nx, y, nz, tb(f"vine|{toward(x - nx, z - nz)}=true"))
+
+    # --- furnishings -----------------------------------------------------
+    def at(fy, dx, dz, name):
+        ox, oz = lean(fy + 1)
+        put(cx + ox + dx, fy + 1, cz + oz + dz, tb(name))
+
+    # ground floor: workshop
+    f = FLOORS[0]
+    at(f, 0, 0, "enchanting_table")                         # walk in from the door (west) to the ladder (east)
+    for dx, dz in ((-2, -2), (-2, 2), (2, -2), (2, 2), (-1, -3), (-1, 3)):
+        at(f, dx, dz, "bookshelf")
+    at(f, 0, 3, "brewing_stand")
+    at(f, 0, -3, "water_cauldron|level=3")
+    at(f, 1, 2, "barrel|facing=up,open=false")
+    at(f, 1, -2, "candle|candles=3,lit=true")
+    # library
+    f = FLOORS[1]
+    for dx, dz in ((-3, -1), (-3, 0), (-3, 1), (-2, -2), (-2, 2), (-1, -3), (-1, 3), (0, -3), (0, 3)):
+        at(f, dx, dz, "bookshelf")
+        ox, oz = lean(f + 2)
+        put(cx + ox + dx, f + 2, cz + oz + dz, tb("chiseled_bookshelf|facing=east,slot_0_occupied=true,slot_1_occupied=true,slot_2_occupied=false,slot_3_occupied=true,slot_4_occupied=true,slot_5_occupied=false")
+            if (dx + dz) % 2 else tb("bookshelf"))
+    at(f, 0, 0, "lectern|facing=west,has_book=false,powered=false")
+    at(f, 1, 1, "chest|facing=west,type=single,waterlogged=false")
+    at(f, 1, -1, "purple_candle|candles=4,lit=true")
+    # study
+    f = FLOORS[2]
+    for dz in range(-2, 3):
+        for dx in range(-2, 2):
+            if math.hypot(dx, dz) <= 2.3:
+                at(f, dx, dz, "purple_carpet")
+    at(f, -2, 0, "lectern|facing=east,has_book=false,powered=false")
+    at(f, -2, -2, "flower_pot")
+    at(f, 1, -2, "potted_allium")
+    at(f, 0, 2, "candle|candles=2,lit=true")
+    # attic under the hat: the arcane room
+    f = FLOORS[3]
+    at(f, 0, 0, "amethyst_block")
+    ox, oz = lean(f + 2)
+    put(cx + ox, f + 2, cz + oz, tb("amethyst_cluster|facing=up"))
+    for dx, dz in ((-2, -1), (-2, 1), (1, -2), (1, 2), (-1, 2)):
+        at(f, dx, dz, "purple_candle|candles=3,lit=true")
+    at(f, -2, 0, "crying_obsidian")
+    for fy in FLOORS[1:]:                                     # lanterns hanging from each ceiling
+        ox, oz = lean(fy - 1)
+        put(cx + ox - 1, fy - 1, cz + oz, tb("soul_lantern|hanging=true"))
+
+
+build_wizard_tower(TOWER[0], TOWER[1], TOWER_L)
+
+# stray leaves: any poplar leaves not joined to a log through other leaves
+# (a lone crown tip, a ragged rim cell) would float, so remove them
+LEAF_SET = set(LEAVES)
+leaf_idx = set()
+for lid in LEAVES:
+    k = vol.find(bytes([lid]))
+    while k != -1:
+        leaf_idx.add(k)
+        k = vol.find(bytes([lid]), k + 1)
+STEPS = (1, -1, W, -W, W * YB, -W * YB)                      # x, y, z neighbours in vol
+LOGS = {LOG_Y, LOG_X, LOG_Z}
+seen_l = set()
+n_stray = 0
+for k0 in list(leaf_idx):
+    if k0 in seen_l:
+        continue
+    comp, anchored = [k0], False
+    seen_l.add(k0)
+    j = 0
+    while j < len(comp):
+        k = comp[j]; j += 1
+        for st in STEPS:
+            n = k + st
+            if 0 <= n < len(vol):
+                if vol[n] in LOGS:
+                    anchored = True
+                elif n in leaf_idx and n not in seen_l:
+                    seen_l.add(n)
+                    comp.append(n)
+    if not anchored:
+        for k in comp:
+            vol[k] = AIR
+        n_stray += len(comp)
+print(f"removed {n_stray} stray leaf blocks")
+
+# footpath finishing pass (after trees, scatter and the tower): headroom under
+# the canopy, and a half-step on every one-block climb so it walks without jumping
+LEAF_IDS = set(LEAVES) | {AZALEA, AZALEA_FLOWER}
+for i in range(W * D):
+    if tops[i] != DIRT_PATH:
+        continue
+    x, z = i % W, i // W
+    h = height[i]
+    for y in range(h + 1, h + 4):
+        if vat(x, y, z) in LEAF_IDS:
+            put(x, y, z, AIR)
+    if any(0 <= j < W * D and tops[j] == DIRT_PATH and height[j] == h + 1 for j in (i - 1, i + 1, i - W, i + W)) \
+            and vat(x, h + 1, z) == AIR:
+        put(x, h + 1, z, PATH_STEP)
+print(f"wizard tower at x={TOWER[0]}, z={TOWER[1]}, ground y={TOWER_L}, hat tip y~{TOWER_L + 47}")
+
 # ------------------------------------------------------------------ preview
 if args.preview:
     ramp = " .:-=+*#%@"
@@ -1194,8 +1666,8 @@ for z0 in range(0, D, cs):
             data = b"".join(
                 vol[(z * YB + (y - Y0)) * W + x0:(z * YB + (y - Y0)) * W + x1]
                 for z in range(z0, z1) for y in range(y0, y1))
-            if not any(data):
-                continue                                    # all-air chunk, nothing to place
+            # all-air chunks are kept on purpose: they are one cheap fill box each,
+            # and they clear whatever an earlier version of the map left there
             idx_of = {}
             cache = []
             blocks = []
@@ -1230,7 +1702,7 @@ for n_, b in enumerate(builds, 1):
 peak = max(height)
 pi_ = height.index(peak)
 print(f"region {W}x{YB}x{D}, {len(builds)} chunks of {cs}^3 "
-      f"(all-air chunks skipped), {packed / 1e6:.2f} MB of base64 -> {d_out}")
+      f"(all-air chunks included, so rebuilds clear stale blocks), {packed / 1e6:.2f} MB of base64 -> {d_out}")
 print(f"{sum(n_trees.values())} trees: {n_trees}")
 print(f"{n_slabs} step slabs (green_wool_slab on grass, smooth_sandstone_slab on sand)")
 print(f"sea level y={SEA}, slab y {Y0}..{TOP}, highest column {peak} at x={pi_ % W}, z={pi_ // W}")
