@@ -37,7 +37,9 @@ not a requirement.
 - **Validate** from the CLI with `~/.claude/skills/terracotta/scripts/tc-check.sh <file.tc|dir>`
   (runs the exact compiler binary the extension is configured with; it reads
   `plotSize` from `.vscode/launch.json`).
-- **Compile + place on the plot** with `f5` (Terracotta Client mod connected) — never
+- **Clear plot** with `~/.claude/skills/terracotta/script/tc-clear.py` (Terracotta Client mod connected) — never
+  run on a plot that already has non-Terracotta code.
+- **Compile + place on the plot** with `~/.claude/skills/terracotta/script/tc-send.py` (Terracotta Client mod connected) — never
   run on a plot that already has non-Terracotta code.
 
 ## Config to fill in

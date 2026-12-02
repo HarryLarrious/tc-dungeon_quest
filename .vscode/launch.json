@@ -8,10 +8,10 @@
             "arguments": {
                 "folder": "${workspaceFolder}",
                 // codeline length limit: Basic=50, Large=100, Massive/Mega/World=300
-                "plotSize": 100,
-                // TODO: set your plot's id. This guard prevents accidentally
+                "plotSize": 300,
+                // Your plot's id. This guard prevents accidentally
                 // compiling (and overwriting) code on the wrong plot.
-                "plotIds": [0],
+                "plotIds": [35000113],
                 "exportMode": "sendToCodeClient",
                 "autoSwitchToDev": true,
                 "alwaysReplace": []

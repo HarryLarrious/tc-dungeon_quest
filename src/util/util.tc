@@ -1,6 +1,2 @@
 /** Shared helpers used by every system live here. */
-function announce(lines: list) {
-    for (line l of lines) {
-        player.sendMessage(l);
-    }
-}
+
