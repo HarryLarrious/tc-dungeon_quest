@@ -77,6 +77,8 @@ VALID = set(_ids) or None
 # (an in-game capture of the shop contains red_wool_slab).
 if VALID is not None:
     VALID |= {f"{c}_wool_slab" for c in ("white", "red", "green", "lime")}
+    # poplar wood set (in-game captures contain stripped_poplar_wood, poplar_trapdoor, ...)
+    VALID |= {"poplar_log", "red_poplar_leaves", "orange_poplar_leaves", "yellow_poplar_leaves"}
 if VALID is None:
     print("warning: terracotta block id lists not found, skipping name validation")
 
@@ -85,7 +87,7 @@ _IDX = {}
 
 
 def block(name):
-    if VALID is not None and name not in VALID:
+    if VALID is not None and name.split("|")[0] not in VALID:
         raise SystemExit(f"unknown block name in palette: {name}")
     if name not in _IDX:
         _IDX[name] = len(PALETTE)
@@ -124,6 +126,19 @@ SEAGRASS = block("seagrass")
 # half-steps so players can walk up 1-block rises without jumping
 GRASS_SLAB = block("green_wool_slab")
 SAND_SLAB = block("smooth_sandstone_slab")
+# trees: poplar logs + autumn poplar leaves. Leaves are persistent, since the
+# builds are placed without block updates and would otherwise decay.
+LOG_Y = block("poplar_log|axis=y")
+LOG_X = block("poplar_log|axis=x")
+LOG_Z = block("poplar_log|axis=z")
+LEAVES = [block(f"{c}_poplar_leaves|persistent=true") for c in ("red", "orange", "yellow")]
+# waterfall + river. Builds go in without block updates, so the falling water
+# stays exactly as placed; level=8 is falling water (renders as a cascade).
+FALLING = block("water|level=8")
+MOSSY_COBBLE = block("mossy_cobblestone")
+LILY = block("lily_pad")
+CANE = block("sugar_cane")
+VINE = block("vine|east=true")                              # hangs on the block to its east
 
 
 # -------------------------------------------------------------------- noise
@@ -285,6 +300,150 @@ for z in range(D):
             h = CAP + 14 * (1 - math.exp(-(h - CAP) / 14.0))
         height[z * W + x] = max(Y0 + 1, min(TOP - 1, int(round(h))))
 
+
+# ------------------------------------------------------------ waterfall + river
+# A stream runs off the east wall's cliff top, drops as a waterfall into a pond
+# in the valley, and a river winds west from the pond to the ocean, passing
+# north of the town. Water surfaces only ever step down downstream and always
+# sit below the banks, so nothing floats.
+water_top = array.array("h", [0] * (W * D))                 # water surface y per column, 0 = dry
+bed_of = {}                                                 # column -> bed material
+
+
+def find_falls():
+    """Steepest spot on the inner (west) face of the east wall, z 88..118:
+    (score, last valley column, first cliff-top column, z)."""
+    best = None
+    for z in range(88, 119):
+        foot = None
+        for x in range(170, W - 20):
+            hh = height[z * W + x]
+            if hh <= SEA + 14:
+                foot = x
+            elif hh >= SEA + 40 and foot is not None:
+                score = (hh - height[z * W + foot]) / (x - foot)
+                if best is None or score > best[0]:
+                    best = (score, foot, x, z)
+                break
+    return best
+
+
+_falls = find_falls()
+FALLS = None
+if _falls is not None:
+    _, foot_x, top_x, fz = _falls
+    PCX, PCZ = foot_x - 5, fz                               # pond centre, out in the valley
+    PR = 6.5
+    rim = [height[(PCZ + dz) * W + PCX + dx] for dz in range(-9, 10) for dx in range(-9, 10)
+           if math.hypot(dx, dz) <= PR + 2.5]
+    WP = min(rim) - 1                                        # pond surface below the lowest rim
+
+    # --- river centreline: march west from the pond, meandering, to the sea
+    rng_r = random.Random(seed + 404)
+    pts = []
+    x, z = float(PCX - PR + 1), float(PCZ)
+    amp, wl = 11.0, rng_r.uniform(48, 64)
+    phase = rng_r.uniform(0, 2 * math.pi)
+    z_end = 96.0
+    x0 = x
+    while x > 8:
+        s_ = (x0 - x) / (x0 - 8)
+        zc = PCZ + (z_end - PCZ) * s_ + amp * math.sin((x0 - x) / wl * 2 * math.pi + phase) * min(1, s_ * 4)
+        zc += (fbm(x, 0, seed + 405, 18, 2) - 0.5) * 8
+        zc = max(76.0, min(104.0, zc))                       # off the north wall, clear of the town
+        pts.append((x, zc))
+        x -= 0.5
+    # smooth so bends are round
+    for _ in range(6):
+        pts = [pts[0]] + [(pts[k][0], (pts[k - 1][1] + 2 * pts[k][1] + pts[k + 1][1]) / 4)
+                          for k in range(1, len(pts) - 1)] + [pts[-1]]
+
+    # water level per sample: never rises downstream, stays a block under the
+    # lowest ground near the channel, and is sea level once it reaches the coast
+    levels = []
+    lv = WP
+    for k, (px, pz) in enumerate(pts):
+        hw = 1.6 + 2.2 * (k / len(pts))                      # 3 wide at the pond, ~7 at the mouth
+        low = min(height[int(round(pz + dz)) * W + int(round(px + dx))]
+                  for dz in (-hw - 1, 0, hw + 1) for dx in (-1, 0, 1))
+        lv = max(SEA, min(lv, low - 1))
+        levels.append((lv, hw))
+
+    # stamp channel + banks: nearest sample decides each column
+    near = {}
+    for (px, pz), (lv, hw) in zip(pts, levels):
+        rr = int(hw + 13)
+        for dz in range(-rr, rr + 1):
+            for dx in range(-rr, rr + 1):
+                cx_, cz_ = int(round(px)) + dx, int(round(pz)) + dz
+                if not (0 <= cx_ < W and 0 <= cz_ < D):
+                    continue
+                d = math.hypot(cx_ - px, cz_ - pz)
+                d += (h2(cx_, cz_, seed + 406) - 0.5) * 0.8   # ragged banks
+                k = cz_ * W + cx_
+                if k not in near or d < near[k][0]:
+                    near[k] = (d, lv, hw)
+    for k, (d, lv, hw) in near.items():
+        if d <= hw:
+            depth = 1 + int(2 * (1 - (d / hw) ** 2) + 0.5)
+            if height[k] > lv - depth:
+                height[k] = lv - depth
+            if lv > SEA:                                    # at sea level the ocean fill covers it
+                water_top[k] = lv
+        elif d <= hw + 12:
+            # river valley sides: ease from the waterline up to the old ground,
+            # never steeper than ~1 block per block, so no bare cut banks
+            cap = lv + 1 + int((d - hw) * 0.8 + 0.5)
+            if height[k] > cap:
+                height[k] = cap
+
+    # --- pond: ragged round basin, deepest in the middle, gentle banks
+    for dz in range(-12, 13):
+        for dx in range(-12, 13):
+            cx_, cz_ = PCX + dx, PCZ + dz
+            k = cz_ * W + cx_
+            d = math.hypot(dx, dz) + (fbm(cx_, cz_, seed + 407, 4, 2) - 0.5) * 3
+            if d <= PR:
+                bed = WP - 1 - int(3 * (1 - (d / PR) ** 2) + 0.5)
+                height[k] = min(height[k], bed)
+                water_top[k] = WP
+            elif d <= PR + 5:
+                cap = WP + 1 + int((d - PR) * 0.8)
+                if height[k] > cap:
+                    height[k] = cap
+
+    # --- gorge cut into the cliff behind the pond, ending at the falls
+    FZ0, FZ1 = fz - 1, fz + 1                                 # 3 wide
+    fx = top_x - 1                                            # the falls hug the cliff-top column
+    T = min(height[z_ * W + top_x] for z_ in range(FZ0, FZ1 + 1))   # lip of the falls
+    for x_ in range(PCX, fx + 1):
+        for z_ in range(FZ0, FZ1 + 1):
+            k = z_ * W + x_
+            if height[k] > WP - 1:
+                height[k] = WP - 1
+            water_top[k] = WP
+        for z_ in (FZ0 - 1, FZ1 + 1):                         # ragged gorge mouth
+            k = z_ * W + x_
+            if h2(x_, z_, seed + 408) < 0.5 and height[k] > WP + 2 and x_ < fx - 2:
+                height[k] = WP + 2
+
+    # --- stream on the cliff top feeding the falls (stops where the ground dips)
+    stream = []
+    for x_ in range(top_x, min(W - 3, top_x + 14)):
+        cz_ = fz + int(round(math.sin((x_ - top_x) / 4.0) * 1.2)) if x_ > top_x else fz
+        zs = range(FZ0, FZ1 + 1) if x_ == top_x else (cz_, cz_ + 1)
+        if min(height[z_ * W + x_] for z_ in zs) < T or min(height[z_ * W + x_] for z_ in (min(zs) - 1, max(zs) + 1)) < T:
+            break
+        for z_ in zs:
+            k = z_ * W + x_
+            height[k] = T - 1
+            water_top[k] = T
+            bed_of[k] = GRAVEL
+        stream.append((x_, cz_))
+    FALLS = (fx, FZ0, FZ1, WP, T)
+    print(f"waterfall at x={fx}, z={FZ0}..{FZ1}: drops {T - WP} blocks into a pond "
+          f"at x={PCX}, z={PCZ} (surface y={WP}); river {len(pts) // 2} blocks to the sea")
+
 # steepness of every column (max drop to a 4-neighbour)
 slope = bytearray(W * D)
 for z in range(D):
@@ -372,6 +531,13 @@ def pick_plant(top, h, sl, x, z):
 
 
 vol = bytearray(W * YB * D)                                 # [z][y][x] -> palette index
+
+
+def put(x, y, z, m):
+    if 0 <= x < W and 0 <= z < D and Y0 <= y <= TOP:
+        vol[(z * YB + (y - Y0)) * W + x] = m
+
+
 tops = bytearray([255] * (W * D))                           # surface block per column (255 = bare rock)
 for z in range(D):
     for x in range(W):
@@ -383,6 +549,10 @@ for z in range(D):
         col = bytearray(ROCK[off][:n])
 
         top = pick_top(h, sl, x, z)
+        wt = water_top[i]
+        if wt > h:                                          # river / pond / stream bed
+            r = h2(x, z, seed + 409)
+            top = bed_of.get(i, GRAVEL if r < 0.35 else CLAY if r < 0.45 else SAND)
         if top is not None:
             tops[i] = top
             col[n - 1] = top
@@ -395,11 +565,13 @@ for z in range(D):
             elif top == SNOW:
                 col[n - 2] = SNOW
 
-        if h < SEA:
+        if wt > h:
+            col += bytes([WATER]) * (wt - h)
+        elif h < SEA:
             col += bytes([WATER]) * (SEA - h)
         col += bytes(YB - len(col))                         # air (index 0)
 
-        plant, plen = ((AIR, 0) if (not args.no_pads and pad_weight(x, z) > 0.3)
+        plant, plen = ((AIR, 0) if (not args.no_pads and pad_weight(x, z) > 0.3) or wt > h
                        else pick_plant(top, h, sl, x, z))
         for k in range(plen):
             if n + k < YB:
@@ -419,7 +591,7 @@ for z in range(D):
         i = z * W + x
         slab = SLAB_FOR.get(tops[i])
         h = height[i]
-        if slab is None or h < SEA or h + 1 > TOP:
+        if slab is None or h < SEA or h + 1 > TOP or water_top[i]:
             continue
         up = ((x > 0 and height[i - 1] == h + 1) or
               (x < W - 1 and height[i + 1] == h + 1) or
@@ -429,6 +601,300 @@ for z in range(D):
             vol[(z * YB + (h + 1 - Y0)) * W + x] = slab
             n_slabs += 1
 
+
+
+
+# --------------------------------------------------- waterfall column + details
+if FALLS is not None:
+    fx, fz0, fz1, WP, T = FALLS
+    rng_d = random.Random(seed + 410)
+
+    # cascade: from the cave lip the water drops in 3-4 falls of uneven height,
+    # landing on mossy rock ledges that step out from the cliff and shift a
+    # block sideways each time, so the falls curve down towards the pond.
+    rng_c = random.Random(seed + 415)
+    n_drops = rng_c.choice((3, 4, 4))
+    total = T - WP
+    drops = [total / n_drops + rng_c.uniform(-2.5, 2.5) for _ in range(n_drops)]
+    drops = [max(4, int(round(d * total / sum(drops)))) for d in drops]
+    drops[-1] = total - sum(drops[:-1])
+    lv = [T]                                                # water surface of each run
+    for d in drops:
+        lv.append(lv[-1] - d)
+    lv[-1] = WP
+    # fall k (0..n-1) drops at x = F[k] from lv[k] to lv[k+1]; F[0] is the cave lip.
+    # run k (1..n-1) is the ledge between fall k-1 and fall k: x from F[k-1]
+    # (where fall k-1 lands) out to F[k] + 1, channel centred on zc[k].
+    F = [fx]
+    zc = [(fz0 + fz1) // 2]
+    for k in range(1, n_drops):
+        F.append(F[-1] - rng_c.choice((1, 2, 2, 3)))
+        zc.append(zc[-1] + rng_c.choice((-1, 1, 1, 0)) * (1 if k % 2 else -1))
+
+    def is_rock_spot(x_, y, z_):
+        return vol[(z_ * YB + (y - Y0)) * W + x_] not in (WATER, FALLING)
+
+    def rock(x_, y, z_, wet):
+        r = rng_c.random()
+        m = (MOSSY_COBBLE if r < 0.45 else MOSS if r < 0.6 else STONE) if wet else \
+            (STONE if r < 0.5 else ANDESITE if r < 0.8 else MOSSY_COBBLE)
+        put(x_, y, z_, m)
+
+    # ledges: rock body, water on top, ragged walls either side
+    for k in range(1, n_drops):
+        for x_ in range(F[k] + 1, F[k - 1] + 1):
+            zs = set(range(zc[k] - 1, zc[k] + 2))
+            if x_ == F[k - 1]:                              # landing column catches the whole fall
+                zs |= set(range(zc[k - 1] - 1, zc[k - 1] + 2))
+            for z_ in range(min(zs) - 2, max(zs) + 3):
+                if z_ in zs:
+                    for y in range(WP - 1, lv[k]):
+                        rock(x_, y, z_, y >= lv[k] - 2)
+                    put(x_, lv[k], z_, WATER)
+                    for y in range(lv[k] + 1, lv[k - 1] + 3):
+                        put(x_, y, z_, AIR)
+                else:                                       # side walls, a block or two proud
+                    wall = lv[k] + 1 + int(h2(x_, z_, seed + 416) * 2)
+                    for y in range(WP - 1, wall + 1):
+                        if is_rock_spot(x_, y, z_):
+                            rock(x_, y, z_, y >= lv[k] - 1)
+    # the falls, each 3 wide, with mossy boulders splashed either side of the landing
+    for k in range(n_drops):
+        for z_ in range(zc[k] - 1, zc[k] + 2):
+            for y in range(lv[k + 1] + 1, lv[k] + 1):
+                put(F[k], y, z_, FALLING)
+        for z_ in (zc[k] - 2, zc[k] + 2):
+            for y in range(lv[k + 1], lv[k + 1] + 1 + rng_c.randint(0, 1)):
+                if is_rock_spot(F[k], y, z_):
+                    rock(F[k], y, z_, True)
+    print(f"cascade: {n_drops} drops {drops}, falls at x={F}, channel z centres {zc}")
+
+    # cave mouth at the top of the falls: the stream comes out of the mountain
+    # through a ragged arch and runs along the tunnel floor to the lip
+    fzc = (fz0 + fz1) / 2
+    cave = set()
+    for i in range(8):
+        x_ = fx + 1 + i
+        zc = fzc + math.sin(i / 2.5) * 0.8                      # slight bend going in
+        w = 1.9 - i * 0.12 + (h2(x_, 7, seed + 413) - 0.5) * 0.5
+        top = 3.8 - i * 0.22 + (h2(x_, 9, seed + 414) - 0.5) * 0.8
+        for z_ in range(int(zc - w - 1), int(zc + w + 2)):
+            dz = abs(z_ - zc)
+            if dz > w:
+                continue
+            arch = top * math.sqrt(max(0.0, 1 - (dz / (w + 0.4)) ** 2))
+            for y in range(T + 1, T + 1 + max(1, int(round(arch)))):
+                put(x_, y, z_, AIR)
+                cave.add((x_, y, z_))
+            put(x_, T, z_, WATER)                               # stream on the cave floor
+            put(x_, T - 1, z_, GRAVEL)
+            cave.add((x_, T, z_))
+    # mossy rim round the mouth and on the tunnel walls near the opening
+    for (x_, y, z_) in list(cave):
+        for dx, dy, dz in ((0, 1, 0), (0, 0, 1), (0, 0, -1), (1, 0, 0)):
+            q = (x_ + dx, y + dy, z_ + dz)
+            if q in cave or x_ > fx + 4:
+                continue
+            k = ((q[2]) * YB + (q[1] - Y0)) * W + q[0]
+            if vol[k] not in (AIR, WATER, FALLING) and rng_d.random() < 0.55:
+                vol[k] = MOSSY_COBBLE if rng_d.random() < 0.5 else MOSS
+    # a few vines hanging over the mouth from the face above it
+    for z_ in range(fz0 - 2, fz1 + 3):
+        ytop = max((y for (x_, y, zz) in cave if x_ == fx + 1 and zz == z_), default=T)
+        for y in range(ytop + 1, ytop + 4):
+            if (vol[(z_ * YB + (y - Y0)) * W + fx] == AIR
+                    and vol[(z_ * YB + (y - Y0)) * W + fx + 1] not in (AIR, WATER)
+                    and rng_d.random() < 0.5):
+                for k in range(rng_d.randint(1, 3)):
+                    if vol[(z_ * YB + (y - k - Y0)) * W + fx] == AIR:
+                        put(fx, y - k, z_, VINE)
+                break
+    # boulders on the pond shore, lily pads on calm water, cane on the banks
+    for z in range(D):
+        for x in range(W):
+            i = z * W + x
+            wt, h = water_top[i], height[i]
+            r = h2(x, z, seed + 411)
+            if wt > h:
+                if wt > SEA and r < 0.06 and wt - h <= 3 and vol[(z * YB + (wt + 1 - Y0)) * W + x] == AIR:
+                    put(x, wt + 1, z, LILY)
+                continue
+            wet = any(0 <= x + dx < W and 0 <= z + dz < D and water_top[(z + dz) * W + x + dx] > SEA
+                      for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            if not wet or vol[(z * YB + (h + 1 - Y0)) * W + x] not in (AIR, SHORT_GRASS, FERN, GRASS_SLAB):
+                continue
+            if r < 0.07:
+                put(x, h + 1, z, MOSSY_COBBLE)
+                if r < 0.025:
+                    put(x, h + 2, z, MOSSY_COBBLE)
+            elif r < 0.17 and tops[i] in (GRASS, SAND, MOSS):
+                for k in range(1 + int(h2(x, z, seed + 412) * 3)):
+                    put(x, h + 1 + k, z, CANE)
+
+# ------------------------------------------------------------------- trees
+# Hand-made-looking pines in autumn poplar colours. Every tree is generated
+# from its own seed, so no two match: whorls of foliage around a log trunk,
+# ragged ring edges, drooping tips, short log branches, root flares and a
+# spike on top. Four kinds for variety:
+#   spire     tall and narrow, many thin whorls (mountain edges)
+#   fir       shorter and full, wide overlapping skirts (valley floor)
+#   windswept leaning trunk, foliage pushed to one side
+#   young     small cone, fills gaps between the big ones
+TREE_FREE = {AIR, SHORT_GRASS, FERN, BUSH, DANDELION, POPPY, GRASS_SLAB}
+
+
+def free(x, y, z):
+    return (0 <= x < W and 0 <= z < D and Y0 <= y <= TOP
+            and vol[(z * YB + (y - Y0)) * W + x] in TREE_FREE)
+
+
+def leaf_colour(rng, main):
+    """Mostly the tree's own colour, flecked with its neighbour hues."""
+    r = rng.random()
+    if r < 0.72:
+        return LEAVES[main]
+    if r < 0.90:
+        return LEAVES[min(2, main + 1)]
+    return LEAVES[max(0, main - 1)]
+
+
+def accent(main):
+    """The hue one step over, used for the stepped top of each tier."""
+    return 1 if main != 1 else 2
+
+
+def whorl(cx, y, cz, R, rng, main, lean=(0.0, 0.0), droop=True):
+    """One ragged ring of foliage at height y, radius R, optionally shifted."""
+    ox, oz = lean
+    rr = int(R + 2)
+    for dz in range(-rr, rr + 1):
+        for dx in range(-rr, rr + 1):
+            fx, fz = dx - ox, dz - oz
+            d = math.hypot(fx, fz)
+            # ragged rim, centred so small rings don't vanish; +0.3 keeps at least a plus
+            edge = R + 0.3 + (h2(cx * 3 + dx, cz * 3 + dz, y + rng.randint(0, 3)) - 0.5) * 0.9
+            if d > edge:
+                continue
+            x, z = cx + dx, cz + dz
+            if free(x, y, z):
+                put(x, y, z, leaf_colour(rng, main))
+            # tips hang down a block at the rim, more on the cardinal points
+            if droop and d > edge - 1.0 and R >= 1.5 and (dx == 0 or dz == 0 or rng.random() < 0.3):
+                if free(x, y - 1, z):
+                    put(x, y - 1, z, leaf_colour(rng, main))
+
+
+def branch(cx, y, cz, length, rng):
+    """Short log branches from the trunk into a whorl."""
+    dirs = [(1, 0, LOG_X), (-1, 0, LOG_X), (0, 1, LOG_Z), (0, -1, LOG_Z)]
+    rng.shuffle(dirs)
+    for dx, dz, log in dirs[:rng.randint(2, 4)]:
+        for k in range(1, length + 1):
+            if free(cx + dx * k, y, cz + dz * k):
+                put(cx + dx * k, y, cz + dz * k, log)
+
+
+def roots(cx, g, cz, rng):
+    """Root flare: log stubs beside the trunk where the ground is level."""
+    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        x, z = cx + dx, cz + dz
+        if 0 <= x < W and 0 <= z < D and height[z * W + x] == g and rng.random() < 0.6:
+            if free(x, g + 1, z):
+                put(x, g + 1, z, LOG_Y)
+
+
+def grow(kind, cx, cz, g, rng):
+    main = rng.randrange(3)
+    if kind == "young":
+        H = rng.randint(5, 7)
+        for y in range(g + 1, g + H):
+            put(cx, y, cz, LOG_Y)
+        for i, y in enumerate(range(g + 2, g + H + 1)):
+            R = max(0.7, (H - 1 - i) * 0.5)
+            whorl(cx, y, cz, R, rng, main, droop=False)
+        put(cx, g + H + 1, cz, LEAVES[main])
+        return
+
+    if kind == "spire":
+        H, base, R0 = rng.randint(15, 20), rng.randint(4, 5), rng.uniform(3.4, 4.2)
+    elif kind == "fir":
+        H, base, R0 = rng.randint(11, 14), 2, rng.uniform(4.2, 5.2)
+    else:  # windswept
+        H, base, R0 = rng.randint(11, 15), 4, rng.uniform(3.4, 4.2)
+
+    # trunk stops under the crown (the windswept one kinks over once)
+    lx, lz = rng.choice(((1, 0), (-1, 0), (0, 1), (0, -1)))
+    kink = g + H // 3 if kind == "windswept" else None
+    tx, tz = cx, cz
+    for y in range(g + 1, g + H):
+        if kink is not None and y == kink:
+            tx, tz = tx + lx, tz + lz
+            put(tx, y - 1, tz, LOG_X if lx else LOG_Z)
+        put(tx, y, tz, LOG_Y)
+    if H >= 11:
+        roots(cx, g, cz, rng)
+
+    # tiers, bottom to top; spacing wobbles between 2 and 3 so it looks hand-placed
+    ys = []
+    y = g + base
+    while y < g + H - 1:
+        ys.append(y)
+        y += 2 if kind == "fir" else rng.choice((2, 2, 3))
+    for y in reversed(ys):                                  # top first: lower skirts tuck under
+        t = (y - g - base) / max(1, H - 1 - base)           # 0 at the bottom, 1 at the top
+        shape = 0.8 if kind == "fir" else 1.0
+        R = max(0.9, 0.6 + R0 * (1 - t) ** shape + rng.uniform(-0.3, 0.3))
+        tcx, tcz = (tx, tz) if kink is not None and y >= kink else (cx, cz)
+        shift = (lx * R * 0.4, lz * R * 0.4) if kind == "windswept" else (0.0, 0.0)
+        lowest = y == ys[0]
+        whorl(tcx, y, tcz, R, rng, main, lean=shift, droop=R >= 2.5 and not (lowest and kind != "fir"))
+        if R >= 1.8:                                        # stepped top of the tier, in the accent hue
+            whorl(tcx, y + 1, tcz, R - 1.4, rng, accent(main), lean=shift, droop=False)
+        if R > 2.4:
+            branch(tcx, y, tcz, int(R * 0.5), rng)
+
+    # crown: small cap and a leaf point
+    whorl(tx, g + H - 1, tz, 0.9, rng, main, droop=False)
+    put(tx, g + H, tz, LEAVES[main])
+    if kind == "spire":
+        put(tx, g + H + 1, tz, LEAVES[main])
+
+
+TOWN = (122, 112, 160, 190)                                 # keep the buildings and paths clear
+TREE_CELL = 9
+tree_list = []
+n_trees = {"spire": 0, "fir": 0, "windswept": 0, "young": 0}
+for gz in range(0, D, TREE_CELL):
+    for gx in range(0, W, TREE_CELL):
+        cell_rng = random.Random(seed * 1000003 + gz * 1009 + gx)
+        x = gx + cell_rng.randrange(TREE_CELL)
+        z = gz + cell_rng.randrange(TREE_CELL)
+        if not (2 <= x < W - 2 and 2 <= z < D - 2):
+            continue
+        if TOWN[0] <= x <= TOWN[2] and TOWN[1] <= z <= TOWN[3]:
+            continue
+        i = z * W + x
+        g = height[i]
+        if tops[i] not in (GRASS, MOSS, COARSE) or slope[i] > 1 or g < SEA + 2:
+            continue
+        if any(water_top[min(D - 1, max(0, z + dz)) * W + min(W - 1, max(0, x + dx))]
+               for dz in (-3, 0, 3) for dx in (-3, 0, 3)):
+            continue
+        if not args.no_pads and pad_weight(x, z) > 0:
+            continue
+        # forest patches: dense groves, open meadows between them
+        forest = fbm(x, z, seed + 101, 55, 3)
+        if cell_rng.random() > 0.05 + 0.85 * ss((forest - 0.45) / 0.18):
+            continue
+        rel = g - SEA
+        r = cell_rng.random()
+        if rel > 16:
+            kind = "spire" if r < 0.6 else "windswept" if r < 0.85 else "young"
+        else:
+            kind = "fir" if r < 0.45 else "spire" if r < 0.7 else "young" if r < 0.88 else "windswept"
+        grow(kind, x, z, g, cell_rng)
+        n_trees[kind] += 1
+        tree_list.append((kind, x, g, z))
 
 # ------------------------------------------------------------------ preview
 if args.preview:
@@ -480,6 +946,8 @@ os.makedirs(d_out, exist_ok=True)
 for f in os.listdir(d_out):                                 # stale chunks from a previous run
     if f.startswith("chunk_") and f.endswith(".json"):
         os.remove(os.path.join(d_out, f))
+with open(os.path.join(d_out, "trees.json"), "w") as f:   # for previews / debugging
+    json.dump(tree_list, f)
 packed = 0
 for n_, b in enumerate(builds, 1):
     payload = gzip.compress(json.dumps(b, separators=(",", ":")).encode(), mtime=0)
@@ -492,6 +960,7 @@ peak = max(height)
 pi_ = height.index(peak)
 print(f"region {W}x{YB}x{D}, {len(builds)} chunks of {cs}^3 "
       f"(all-air chunks skipped), {packed / 1e6:.2f} MB of base64 -> {d_out}")
+print(f"{sum(n_trees.values())} trees: {n_trees}")
 print(f"{n_slabs} step slabs (green_wool_slab on grass, smooth_sandstone_slab on sand)")
 print(f"sea level y={SEA}, slab y {Y0}..{TOP}, highest column {peak} at x={pi_ % W}, z={pi_ // W}")
 print("west edge is ocean; valley floor ~x 80-215; mountain horseshoe wraps the north, east "

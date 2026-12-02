@@ -9,5 +9,7 @@ gameevent startup {
 // Runs each time a player joins: spawn + reset per-round state.
 
 playerevent join {
+    // no jumping: the terrain has slab half-steps on every walkable 1-block rise
+    default.setMovementAttribute(0, attr="Jump strength");
     giveCaptureWand();
 }
