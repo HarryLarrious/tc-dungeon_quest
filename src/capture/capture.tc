@@ -43,6 +43,12 @@ playerevent rightClick {
         saved "capB %uuid" = l;
         default.sendMessage(s"<green>corner 2 set:</green> %var(l)");
         showOutline();
+    } else {
+        // block interactions are off except on the allowed list (src/world/interactions.tc)
+        line l = event.blockLocation;
+        if (l != 0 && interactAllowed(l) == 0) {
+            event.cancel();
+        }
     }
 }
 

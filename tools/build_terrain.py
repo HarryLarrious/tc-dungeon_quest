@@ -328,6 +328,32 @@ for z in range(D):
         height[z * W + x] = max(Y0 + 1, min(TOP - 1, int(round(h))))
 
 
+# ------------------------------------------------------- training yard site
+# A clearing in the grove south-east of the pond, marked in-game on a
+# screenshot: levelled to the median ground there and blended out over a
+# ragged rim.
+TRAIN = (144, 214)
+TRAIN_CLEAR_TREES = {(130, 196), (139, 204),                 # already gone in-game; the path runs through here
+                     (139, 212), (152, 209)}                  # stood in the new clearing
+TRAIN_FLAT, TRAIN_BLEND = 8.0, 6.0
+_hs = sorted(height[(TRAIN[1] + dz) * W + TRAIN[0] + dx] for dz in range(-8, 9) for dx in range(-8, 9)
+             if math.hypot(dx, dz) <= 8)
+TRAIN_L = _hs[len(_hs) // 2]
+
+
+def train_weight(x, z):
+    d = math.hypot(x - TRAIN[0], z - TRAIN[1]) + (h2(x, z, seed + 450) - 0.5) * 2.0 - TRAIN_FLAT
+    return 1.0 if d <= 0 else (1 - ss(d / TRAIN_BLEND)) if d < TRAIN_BLEND else 0.0
+
+
+for z in range(TRAIN[1] - 16, TRAIN[1] + 17):
+    for x in range(TRAIN[0] - 16, TRAIN[0] + 17):
+        w = train_weight(x, z)
+        if w > 0:
+            i = z * W + x
+            height[i] = int(round(height[i] * (1 - w) + TRAIN_L * w))
+
+
 # ------------------------------------------------------------ waterfall + river
 # A stream runs off the east wall's cliff top, drops as a waterfall into a pond
 # in the valley, and a river winds west from the pond to the ocean, passing
@@ -850,6 +876,32 @@ for k in range(_n + 1):
     t = k / _n
     off = (6.5 * math.sin(t * 2 * math.pi * 1.4 + 0.7) + (fbm(k * 0.5, 0, seed + 440, 14, 2) - 0.5) * 6) * math.sin(math.pi * t)
     path_pts.append((PATH_A[0] + _ux * k + _px * off, PATH_A[1] + _uz * k + _pz * off))
+# branch to the training yard, traced from the line drawn in-game: from the west
+# edge of the statue plaza, south-west to the pond's east shore, then east
+# between the two groups of trees and into the yard from the west.
+TRAIN_WP = [(126, 152), (121, 160), (114, 168), (109, 175), (110, 182), (115, 188), (122, 191),
+            (127, 197), (128, 205), (131, 210), (TRAIN[0] - 7, TRAIN[1])]
+
+
+def catmull(pts, step=0.5):
+    out = []
+    P = [pts[0]] + pts + [pts[-1]]
+    for k in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[k - 1], P[k], P[k + 1], P[k + 2]
+        n = max(2, int(math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step))
+        for j in range(n):
+            t = j / n
+            out.append(tuple(0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t * t
+                                    + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t ** 3) for c in (0, 1)))
+    out.append(pts[-1])
+    return out
+
+
+train_pts = []
+for k, (px, pz) in enumerate(catmull(TRAIN_WP)):
+    w = (fbm(k * 0.5, 50, seed + 451, 10, 2) - 0.5) * 1.6
+    train_pts.append((px + w, pz - w))
+path_pts = path_pts + train_pts
 path_dist = {}                                              # column -> distance to the centreline
 for (px, pz) in path_pts:
     for dz in range(-8, 9):
@@ -861,10 +913,24 @@ for (px, pz) in path_pts:
                 if d < path_dist.get(i, 99):
                     path_dist[i] = d
 n_path = 0
-for i, d in path_dist.items():
+path_cells = [i for i, d in path_dist.items()
+              if not water_top[i] and d <= 1.6 + (h2(i % W, i // W, seed + 441) - 0.5) * 0.9]
+# fill dips so neighbouring path blocks never differ by more than one: every
+# climb is then a single half-step (raised columns are filled with dirt)
+cell_set = set(path_cells)
+changed = True
+while changed:
+    changed = False
+    for i in path_cells:
+        hi = max((height[j] for j in (i - 1, i + 1, i - W, i + W) if j in cell_set), default=height[i])
+        if hi - height[i] > 1:
+            x, z = i % W, i // W
+            for y in range(height[i] + 1, hi):
+                put(x, y, z, DIRT)
+            height[i] = hi - 1
+            changed = True
+for i in path_cells:
     x, z = i % W, i // W
-    if d > 1.6 + (h2(x, z, seed + 441) - 0.5) * 0.9 or water_top[i]:
-        continue
     h = height[i]
     r = h2(x, z, seed + 442)
     put(x, h, z, DIRT_PATH if r < 0.7 else COARSE if r < 0.88 else GRAVEL)
@@ -880,7 +946,7 @@ for i, d in path_dist.items():
     h = height[i]
     if any(0 <= j < W * D and tops[j] == DIRT_PATH and height[j] == h + 1 for j in (i - 1, i + 1, i - W, i + W)):
         put(x, h + 1, z, PATH_STEP)
-print(f"footpath tower -> statue: {n_path} columns")
+print(f"footpaths (tower -> statue, plaza -> training yard): {n_path} columns")
 
 
 # ------------------------------------------------------------------- trees
@@ -1040,6 +1106,8 @@ for gz in range(0, D, TREE_CELL):
             continue
         if path_dist.get(z * W + x, 99) < 4.0:
             continue                                        # trunk keeps a couple of blocks off the path edge
+        if math.hypot(x - TRAIN[0], z - TRAIN[1]) < 9 or (x, z) in TRAIN_CLEAR_TREES:
+            continue                                        # the training yard clearing
         # forest patches: dense groves, open meadows between them
         forest = fbm(x, z, seed + 101, 55, 3)
         if cell_rng.random() > 0.05 + 0.85 * ss((forest - 0.45) / 0.18):
@@ -1053,6 +1121,16 @@ for gz in range(0, D, TREE_CELL):
         grow(kind, x, z, g, cell_rng)
         n_trees[kind] += 1
         tree_list.append((kind, x, g, z))
+
+# hand-placed trees: spots picked by standing on them in-game
+PLANTED_TREES = [((126, 184), "spire"), ((120, 203), "fir"), ((135, 204), "fir")]
+for (x, z), kind in PLANTED_TREES:
+    if any(tx == x and tz == z for _, tx, _, tz in tree_list):
+        continue
+    g = height[z * W + x]
+    grow(kind, x, z, g, random.Random(seed * 7919 + x * 131 + z))
+    n_trees[kind] += 1
+    tree_list.append((kind, x, g, z))
 
 
 # ------------------------------------------------------------- rocks + foliage
@@ -1080,7 +1158,7 @@ def site_ok(x, z, tops_ok=WALKABLE, max_slope=1, margin=1):
         return False
     if any(water_top[i + d] for d in (-1, 1, -W, W)):
         return False
-    if path_dist.get(i, 99) < 3.0:
+    if path_dist.get(i, 99) < 3.0 or math.hypot(x - TRAIN[0], z - TRAIN[1]) < 12:
         return False
     return vat(x, height[i] + 1, z) in SCATTER_FREE
 
@@ -1185,6 +1263,8 @@ for i, d in sorted(path_dist.items()):
         continue
     x, z = i % W, i // W
     if tower_weight(x, z) > 0.5 or not (2 <= x < W - 2 and 2 <= z < D - 2):
+        continue
+    if math.hypot(x - TRAIN[0], z - TRAIN[1]) < 10:
         continue
     g = height[i]
     if vat(x, g + 1, z) not in SCATTER_FREE | {GRASS_SLAB}:
@@ -1588,6 +1668,421 @@ def build_wizard_tower(cx, cz, g):
 
 build_wizard_tower(TOWER[0], TOWER[1], TOWER_L)
 
+# ------------------------------------------------------------- river bridge
+# A rustic timber footbridge across the river, between two spots stood on
+# in-game. A 3-wide spruce deck runs diagonally bank to bank, arching about a
+# block and a half over the water in half-slab steps (walkable without
+# jumping), with fence railings on log curbs, log trestle legs into the river
+# bed, mossy cobblestone footings on the banks and lantern posts at the corners.
+BRIDGE_A = (144.5, 98.5, 69.5)                              # (x, z, walking height) on the south-west bank
+BRIDGE_B = (149.5, 93.5, 70.0)                              # on the north-east bank
+
+
+def build_bridge():
+    ax, az, ha = BRIDGE_A
+    bx, bz, hb = BRIDGE_B
+    L = math.hypot(bx - ax, bz - az)
+    ux, uz = (bx - ax) / L, (bz - az) / L
+    ext = 1.2 / L                                            # deck runs a block onto each bank
+    cells = {}                                               # (x, z) -> (t, perpendicular distance)
+    for z in range(int(min(az, bz)) - 4, int(max(az, bz)) + 5):
+        for x in range(int(min(ax, bx)) - 4, int(max(ax, bx)) + 5):
+            px, pz = x + 0.5 - ax, z + 0.5 - az
+            t = (px * ux + pz * uz) / L
+            dp = abs(-px * uz + pz * ux)
+            if -ext <= t <= 1 + ext and dp <= 2.2:
+                cells[(x, z)] = (t, dp)
+
+    def top(t):                                              # walking height, in half blocks
+        tc = min(1.0, max(0.0, t))
+        h = ha + (hb - ha) * tc + 1.6 * math.sin(math.pi * tc)
+        return round(h * 2) / 2
+
+    deck = {k: v for k, v in cells.items() if v[1] <= 1.45}
+    rail = {k: v for k, v in cells.items() if v[1] > 1.45 and 0.04 <= v[0] <= 0.96}
+    # clear the way: plants, leaves, boulders above the deck
+    for (x, z), (t, dp) in list(deck.items()) + list(rail.items()):
+        base = int(math.floor(top(t)))
+        for y in range(base, base + 5):
+            put(x, y, z, AIR)
+    for (x, z), (t, dp) in deck.items():
+        h = top(t)
+        if h % 1:                                            # half step: slab
+            y = int(math.floor(h))
+            put(x, y, z, B_SLAB)
+            under = y - 1
+        else:
+            y = int(h) - 1
+            put(x, y, z, B_PLANK)
+            under = y - 1
+        g = height[z * W + x]
+        if t < 0.05 or t > 0.95:                             # footings: stone down into the bank
+            for yy in range(g, under + 1):
+                put(x, yy, z, MOSSY_COBBLE if h2(x, yy, seed + 481) < 0.5 else COBBLE)
+        elif dp > 0.9:                                       # thicker edge beam under the deck
+            put(x, under, z, B_PLANK)
+    for (x, z), (t, dp) in rail.items():                     # log curb under the railing
+        y = int(math.ceil(top(t))) - 1
+        put(x, y, z, B_LOG)
+        g = height[z * W + x]
+        if t < 0.08 or t > 0.92:
+            for yy in range(g, y):
+                put(x, yy, z, MOSSY_COBBLE)
+    rail_y = {(x, z): int(math.ceil(top(t))) for (x, z), (t, dp) in rail.items()}
+    for (x, z), y in rail_y.items():
+        st = ",".join(f"{nm}={'true' if (x + ddx, z + ddz) in rail_y else 'false'}"
+                      for nm, ddx, ddz in (("north", 0, -1), ("south", 0, 1), ("east", 1, 0), ("west", -1, 0)))
+        put(x, y, z, tb(f"spruce_fence|{st},waterlogged=false"))
+    # lantern posts at the four corners
+    for side in (1, -1):
+        for end in (0, 1):
+            cand = [(k, v) for k, v in rail.items() if (v[0] < 0.5) == (end == 0)
+                    and ((k[0] + 0.5 - ax) * -uz + (k[1] + 0.5 - az) * ux) * side > 0]
+            if not cand:
+                continue
+            (x, z), (t, dp) = min(cand, key=lambda kv: abs(kv[1][0] - (0.04 if end == 0 else 0.96)))
+            y = rail_y[(x, z)]
+            put(x, y + 1, z, tb("spruce_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
+            put(x, y + 2, z, tb("lantern|hanging=false,waterlogged=false"))
+    # trestle legs into the river bed, a pair at a third and two thirds across
+    for tt in (0.33, 0.67):
+        for side in (1, -1):
+            cx_ = ax + ux * L * tt + (-uz) * 1.1 * side
+            cz_ = az + uz * L * tt + ux * 1.1 * side
+            x, z = int(math.floor(cx_)), int(math.floor(cz_))
+            g = height[z * W + x]
+            y_top = int(math.floor(top(tt))) - 2
+            for yy in range(g + 1, y_top + 1):
+                put(x, yy, z, B_LOG)
+    print(f"river bridge from x={ax}, z={az} to x={bx}, z={bz}: {len(deck)} deck, {len(rail)} rail blocks")
+
+
+B_PLANK = block("spruce_planks")
+B_SLAB = block("spruce_slab|type=bottom,waterlogged=false")
+B_LOG = block("stripped_spruce_log|axis=y")
+build_bridge()
+
+
+# -------------------------------------------------------------- training yard
+# Worn ground, a fenced sparring ring open to the west (where the path comes
+# in), a row of straw dummies, an archery line of targets backed by hay, a
+# weapon rack with grindstone and anvil, a campfire with log seats, lantern
+# posts at the entrance and a banner. Every piece sits on the levelled ground.
+def build_training_yard(cx, cz, g):
+    rng = random.Random(seed + 460)
+    B = tb
+
+    def ground(dx, dz):
+        return height[(cz + dz) * W + cx + dx]
+
+    # worn, trampled ground
+    for dz in range(-9, 10):
+        for dx in range(-9, 10):
+            d = math.hypot(dx, dz)
+            x, z = cx + dx, cz + dz
+            if d > 8.5 + (h2(x, z, seed + 461) - 0.5) * 2:
+                continue
+            gy = height[z * W + x]
+            r = h2(x, z, seed + 462) + (0.35 if d < 5 else 0)
+            m = B("coarse_dirt") if r > 0.95 else B("dirt_path") if r > 0.8 else B("rooted_dirt") if r > 0.7 else None
+            if m is not None:
+                put(x, gy, z, m)
+                tops[z * W + x] = DIRT_PATH
+            for y in range(gy + 1, gy + 4):
+                if vat(x, y, z) in SCATTER_FREE:
+                    put(x, y, z, AIR)
+
+    # sparring ring: fence circle, open to the west and east
+    ring = set()
+    for dz in range(-6, 7):
+        for dx in range(-6, 7):
+            d = math.hypot(dx, dz)
+            if 4.0 < d <= 4.9 and not (abs(dz) <= 1 and abs(dx) >= 3):
+                ring.add((cx + dx, cz + dz))
+    for (x, z) in ring:
+        st = ",".join(f"{nm}={'true' if (x + ddx, z + ddz) in ring else 'false'}"
+                      for nm, ddx, ddz in (("north", 0, -1), ("south", 0, 1), ("east", 1, 0), ("west", -1, 0)))
+        put(x, height[z * W + x] + 1, z, B(f"spruce_fence|{st},waterlogged=false"))
+    for dz in range(-3, 4):                                  # packed sand-and-mud floor inside
+        for dx in range(-3, 4):
+            if math.hypot(dx, dz) <= 3.6:
+                x, z = cx + dx, cz + dz
+                put(x, height[z * W + x], z, B("packed_mud") if h2(x, z, seed + 463) < 0.4 else B("coarse_dirt"))
+    # entrance posts with lanterns at both gaps
+    for sx in (-5, 5):
+        for sz in (-2, 2):
+            x, z = cx + sx, cz + sz
+            gy = height[z * W + x]
+            put(x, gy + 1, z, B("stripped_spruce_log|axis=y"))
+            put(x, gy + 2, z, B("spruce_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
+            put(x, gy + 3, z, B("lantern|hanging=false,waterlogged=false"))
+
+    # straw dummies in a row on the north side, facing the ring
+    for dx in (-3, 0, 3):
+        x, z = cx + dx, cz - 7
+        gy = height[z * W + x]
+        put(x, gy + 1, z, B("oak_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
+        put(x, gy + 2, z, B("hay_block|axis=y"))
+        put(x - 1, gy + 2, z, B("stripped_spruce_log|axis=x"))   # arms
+        put(x + 1, gy + 2, z, B("stripped_spruce_log|axis=x"))
+        put(x, gy + 3, z, B("carved_pumpkin|facing=south"))
+        put(x, gy, z + 1, B("hay_block|axis=x") if dx == 0 else B("coarse_dirt"))   # straw knocked loose
+
+    # archery line on the south side: targets on posts, hay stacked behind
+    for dx in (-3, 0, 3):
+        x, z = cx + dx, cz + 7
+        gy = height[z * W + x]
+        put(x, gy + 1, z, B("oak_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
+        put(x, gy + 2, z, B("target|power=0"))
+        put(x, gy + 1, z + 1, B("hay_block|axis=x"))
+        if rng.random() < 0.6:
+            put(x, gy + 2, z + 1, B("hay_block|axis=z"))
+
+    # weapon rack and smithing corner on the east side
+    for dz in (-1, 1):
+        x, z = cx + 7, cz + dz
+        gy = height[z * W + x]
+        put(x, gy + 1, z, B("stripped_spruce_log|axis=y"))
+        put(x, gy + 2, z, B("stripped_spruce_log|axis=y"))
+    for dz in (-1, 0, 1):
+        x, z = cx + 7, cz + dz
+        put(x, height[z * W + x] + 3, z, B("spruce_slab|type=bottom,waterlogged=false"))
+    x, z = cx + 7, cz
+    put(x, height[z * W + x] + 1, z, B("grindstone|face=floor,facing=north"))
+    x, z = cx + 6, cz + 3
+    put(x, height[z * W + x] + 1, z, B("anvil|facing=north"))
+    for (ddx, ddz) in ((7, 3), (6, -3), (7, -3)):
+        x, z = cx + ddx, cz + ddz
+        put(x, height[z * W + x] + 1, z, B("barrel|facing=up,open=false"))
+    x, z = cx + 6, cz - 4
+    gy = height[z * W + x]
+    put(x, gy + 1, z, B("spruce_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
+    put(x, gy + 2, z, B("red_banner|rotation=12"))
+
+    # campfire with log seats, south-west, by the path
+    fx, fz = cx - 6, cz + 4
+    gy = height[fz * W + fx]
+    put(fx, gy + 1, fz, B("campfire|lit=true,signal_fire=false,facing=north,waterlogged=false"))
+    for (ddx, ddz, ax) in ((0, 2, "x"), (1, 2, "x"), (-2, 0, "z"), (-2, -1, "z"), (2, -1, "z")):
+        x, z = fx + ddx, fz + ddz
+        put(x, height[z * W + x] + 1, z, B(f"spruce_log|axis={ax}"))
+    # loose hay bales about the place
+    for (ddx, ddz) in ((-5, -6), (5, -6), (4, 6)):
+        x, z = cx + ddx, cz + ddz
+        put(x, height[z * W + x] + 1, z, B(f"hay_block|axis={'x' if rng.random() < 0.5 else 'z'}"))
+
+
+build_training_yard(TRAIN[0], TRAIN[1], TRAIN_L)
+print(f"training yard at x={TRAIN[0]}, z={TRAIN[1]}, ground y={TRAIN_L}")
+
+# ------------------------------------------------------------- ledge cave
+# A cave in the cliff behind the mossy ledge under the north wall (pointed at
+# in-game). The mouth opens off the ledge, the tunnel runs north into the
+# mountain and curves right (east) into a small chamber. The floor stays level
+# so it walks without jumping: grass at the mouth, giving way to moss and
+# rooted dirt, then gravel, then bare stone. Alive inside: moss and hanging
+# roots by the light, glow lichen, cave vines with glow berries, dripstone,
+# and a chamber with a spore blossom over a little spring pool.
+CAVE_MOUTH = (141, 67)
+
+
+def build_ledge_cave():
+    rng = random.Random(seed + 470)
+    mx, mz = CAVE_MOUTH
+    F0 = height[mz * W + mx]                                 # ledge floor level at the mouth
+    # floor drops a block at a time going in (each drop gets a half-slab), then
+    # rises one into the chamber: (depth from, offset from the ledge)
+    STEPS = [(0.0, 0), (5.0, -1), (9.0, -2), (13.5, -3), (18.0, -4), (24.0, -3)]
+
+    def level(dep):
+        off = 0
+        for d0, o in STEPS:
+            if dep >= d0:
+                off = o
+        return F0 + off
+
+    # centreline: north out of the ledge with a gentle sway, a quarter turn right
+    # (east), on to the chamber
+    pts = [(mx + math.sin(k / 5.0) * 0.9 + (h2(k, 3, seed + 471) - 0.5) * 0.3, mz - k * 0.5) for k in range(15)]
+    ax, az, R = pts[-1][0] + 9, mz - 7, 9.0
+    for k in range(1, 29):
+        th = (k / 28) * math.pi / 2
+        pts.append((ax - R * math.cos(th), az - R * math.sin(th)))
+    ex, ez = pts[-1]
+    for k in range(1, 15):
+        pts.append((ex + k * 0.5, ez + math.sin(k / 4) * 0.5))
+    CX, CZ = pts[-1][0] + 4.5, pts[-1][1]                    # chamber centre
+    cdepth = len(pts) * 0.5
+
+    # Carve as a chain of overlapping rounded cross-sections (ellipses whose
+    # bottom is cut flat by the floor), roughened voxel by voxel, so walls bow
+    # in at the floor and the roof arches instead of standing straight up.
+    # The mouth flares into a wide, tall, irregular opening that narrows in.
+    vox = {}                                                 # (x, y, z) -> (depth, floor y)
+
+    def carve(cx_, cz_, yc, rx, ry, rz, depth, fl, rough=0.35):
+        for dz in range(-int(rz) - 2, int(rz) + 3):
+            for dx in range(-int(rx) - 2, int(rx) + 3):
+                for dy in range(-int(ry) - 2, int(ry) + 3):
+                    x, y, z = int(round(cx_)) + dx, int(round(yc)) + dy, int(round(cz_)) + dz
+                    if y <= fl:
+                        continue
+                    e = ((x - cx_) / rx) ** 2 + ((y - yc) / ry) ** 2 + ((z - cz_) / rz) ** 2
+                    e += (h2(x * 7 + y, z * 3 - y, seed + 479) - 0.5) * rough
+                    if e <= 1.0:
+                        k = (x, y, z)
+                        if k not in vox or vox[k][0] > depth:
+                            vox[k] = (depth, fl)
+
+    for n, (px, pz) in enumerate(pts):
+        depth = n * 0.5
+        flare = max(0.0, 1 - depth / 5.0)                    # 1 at the mouth, 0 from 5 blocks in
+        w = 2.3 + min(0.6, depth * 0.03) + flare * 1.3 + (h2(n, 5, seed + 472) - 0.5) * 0.5
+        H = 5.0 + min(0.8, depth * 0.04) + flare * 1.6 + (h2(n, 7, seed + 473) - 0.5) * 1.0
+        fl = level(depth)
+        hcol = min(height[int(round(pz + oz_)) * W + int(round(px + ox_))]
+                   for ox_, oz_ in ((0, 0), (1, 0), (-1, 0), (0, -1)))
+        if hcol > fl + 3:                                    # keep a rock lintel over the mouth
+            H = min(H, hcol - fl - 1.5)
+        ry = H * 0.55
+        yc = fl + 0.5 + ry * 0.9
+        carve(px, pz, yc, w, ry, w, depth, fl)
+    cfl = level(cdepth)
+    for k in range(3):                                       # chamber: three overlapping domes
+        ox_, oz_ = ((0, 0), (-1.5, 1.2), (1.6, -1.0))[k]
+        carve(CX + ox_, CZ + oz_, cfl + 1.2, 5.6 - k * 0.8, 6.2 - k * 0.9, 4.9 - k * 0.6, cdepth, cfl, rough=0.4)
+
+    # each column keeps the floor of the cross-section nearest the mouth
+    col_fl = {}
+    for (x, y, z), (dep, fl) in vox.items():
+        if (x, z) not in col_fl or col_fl[(x, z)][0] > dep:
+            col_fl[(x, z)] = (dep, fl)
+    # raised rocky rim round the chamber's edge
+    for (x, z), (dep, fl) in list(col_fl.items()):
+        if dep >= cdepth - 0.1 and math.hypot(x - CX, (z - CZ) * 1.15) > 4.8:
+            col_fl[(x, z)] = (dep, cfl + 1)
+    air = {}
+    for (x, y, z), (dep, fl) in vox.items():
+        cdep, cf = col_fl[(x, z)]
+        if y > cf:
+            air[(x, y, z)] = cdep
+            put(x, y, z, AIR)
+    floor = {xz: v for xz, v in col_fl.items() if (xz[0], v[1] + 1, xz[1]) in air}
+
+    def floor_block(x, z, dep):
+        r = h2(x, z, seed + 475)
+        if dep < 3.5:
+            return GRASS if r < 0.8 else MOSS
+        if dep < 7:
+            t = (dep - 3.5) / 3.5
+            return GRASS if r < 0.6 - t * 0.5 else MOSS if r < 0.85 - t * 0.3 else tb("rooted_dirt")
+        if dep < 11:
+            return MOSS if r < 0.25 else tb("rooted_dirt") if r < 0.4 else COARSE if r < 0.6 else GRAVEL if r < 0.8 else STONE
+        return STONE if r < 0.5 else ANDESITE if r < 0.72 else GRAVEL if r < 0.85 else TUFF
+
+    for (x, z), (dep, fl) in floor.items():
+        put(x, fl, z, floor_block(x, z, dep))
+        for y in range(fl - 2, fl):
+            if vat(x, y, z) in (AIR, WATER):
+                put(x, y, z, STONE)
+    # half-slab on the low side of every one-block step
+    for (x, z), (dep, fl) in floor.items():
+        if any(floor.get((x + ddx, z + ddz), (0, -99))[1] == fl + 1 for ddx, ddz in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            put(x, fl + 1, z, tb("mossy_cobblestone_slab|type=bottom,waterlogged=false") if dep < 12
+                else tb("stone_slab|type=bottom,waterlogged=false"))
+
+    def solid(x, y, z):
+        return (x, y, z) not in air and vat(x, y, z) not in (AIR, WATER)
+
+    # walls near the mouth go mossy; glow lichen further in
+    for (x, y, z), dep in air.items():
+        if vat(x, y, z) != AIR:
+            continue
+        for nm, ddx, ddz in (("east", 1, 0), ("west", -1, 0), ("south", 0, 1), ("north", 0, -1)):
+            q = (x + ddx, y, z + ddz)
+            if not solid(*q):
+                continue
+            r = h2(q[0] * 3 + q[1], q[2], seed + 476)
+            if dep < 6 and r < 0.45 - dep * 0.06:
+                put(*q, MOSS if r < 0.3 else MOSSY_COBBLE)
+            elif dep >= 5 and r < 0.10:
+                put(x, y, z, tb(f"glow_lichen|{nm}=true,waterlogged=false"))
+                break
+
+    ceil = [(x, y, z, dep) for (x, y, z), dep in air.items()
+            if solid(x, y + 1, z) and y > col_fl[(x, z)][1] + 3]
+    rng.shuffle(ceil)
+    for (x, y, z, dep) in ceil:
+        if vat(x, y, z) != AIR:
+            continue
+        fl = col_fl[(x, z)][1]
+        r = rng.random()
+        if dep < 6:
+            if r < 0.35:
+                put(x, y, z, tb("hanging_roots|waterlogged=false"))
+        elif r < 0.12:                                       # cave vines, 1-3 long, some berried
+            n = rng.randint(1, 3)
+            for k in range(n):
+                yy = y - k
+                if yy <= fl + 2 or vat(x, yy, z) != AIR:
+                    break
+                berries = "true" if rng.random() < 0.55 else "false"
+                last = k == n - 1 or yy - 1 <= fl + 2
+                put(x, yy, z, tb(f"cave_vines|age=25,berries={berries}") if last
+                    else tb(f"cave_vines_plant|berries={berries}"))
+                if last:
+                    break
+        elif r < 0.2 and dep > 9:                            # stalactites
+            if rng.random() < 0.5 and vat(x, y - 1, z) == AIR and y - 1 > fl + 3:
+                put(x, y, z, tb("pointed_dripstone|thickness=frustum,vertical_direction=down,waterlogged=false"))
+                put(x, y - 1, z, tb("pointed_dripstone|thickness=tip,vertical_direction=down,waterlogged=false"))
+            else:
+                put(x, y, z, tb("pointed_dripstone|thickness=tip,vertical_direction=down,waterlogged=false"))
+            put(x, y + 1, z, tb("dripstone_block"))
+    # stalagmites on the deeper floor, keeping a walkable line clear
+    for (x, z), (dep, fl) in floor.items():
+        if 11 < dep < cdepth - 2 and h2(x, z, seed + 477) < 0.07:
+            line_d = min(math.hypot(x - px, z - pz) for px, pz in pts[::4])
+            if line_d > 1.4 and vat(x, fl + 1, z) == AIR:
+                put(x, fl + 1, z, tb("pointed_dripstone|thickness=tip,vertical_direction=up,waterlogged=false"))
+                put(x, fl, z, tb("dripstone_block"))
+
+    # the chamber: spore blossom, spring pool, dripleaf, moss, azalea, mushrooms
+    ccx, ccz = int(round(CX)), int(round(CZ))
+    top_y = max(y for (x, y, z) in air if x == ccx and z == ccz)
+    put(ccx, top_y, ccz, tb("spore_blossom"))
+    pool = [(ccx + dx, ccz + dz) for dx, dz in ((1, 1), (2, 1), (1, 2), (2, 2), (3, 2), (2, 3), (0, 2))]
+    for (x, z) in pool:
+        if (x, z) in floor and floor[(x, z)][1] == cfl:
+            put(x, cfl, z, WATER)
+            put(x, cfl - 1, z, tb("clay"))
+    for (x, z), (dep, fl) in floor.items():
+        if dep < cdepth - 0.1 or (x, z) in pool:
+            continue
+        near_pool = any(abs(x - px) + abs(z - pz) == 1 for px, pz in pool)
+        r = h2(x, z, seed + 478)
+        if vat(x, fl + 1, z) != AIR:
+            continue
+        if near_pool and fl == cfl:
+            put(x, fl, z, MOSS)
+            if r < 0.3:
+                put(x, fl + 1, z, tb("big_dripleaf|facing=west,tilt=none,waterlogged=false"))
+            elif r < 0.6:
+                put(x, fl + 1, z, MOSS_CARPET)
+        elif r < 0.25:
+            put(x, fl, z, MOSS)
+            if r < 0.08:
+                put(x, fl + 1, z, tb("azalea") if r < 0.03 else rng.choice(MUSHROOMS))
+    global CAVE_FLOOR
+    CAVE_FLOOR = {f"{x},{z}": fl for (x, z), (dep, fl) in floor.items()}
+    print(f"ledge cave: mouth at x={mx}, z={mz}, floor y {F0} at the mouth down to {F0 - 4}, "
+          f"{len(air)} air blocks, chamber at x={ccx}, z={ccz}")
+    return air, F0
+
+
+cave_air, CAVE_F = build_ledge_cave()
+
+
 # stray leaves: any poplar leaves not joined to a log through other leaves
 # (a lone crown tip, a ragged rim cell) would float, so remove them
 LEAF_SET = set(LEAVES)
@@ -1691,6 +2186,8 @@ for f in os.listdir(d_out):                                 # stale chunks from 
         os.remove(os.path.join(d_out, f))
 with open(os.path.join(d_out, "trees.json"), "w") as f:   # for previews / debugging
     json.dump(tree_list, f)
+with open(os.path.join(d_out, "cave_floor.json"), "w") as f:
+    json.dump(CAVE_FLOOR, f)
 packed = 0
 for n_, b in enumerate(builds, 1):
     payload = gzip.compress(json.dumps(b, separators=(",", ":")).encode(), mtime=0)

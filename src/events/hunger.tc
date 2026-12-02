@@ -1,0 +1,7 @@
+// No hunger: every Player Exhaustion event (sprinting, mining, healing, ...)
+// is cancelled, so food never drains. lscancel keeps it cancelled while the
+// plot's code is down; event.cancel() cancels it while the code runs.
+
+lscancel playerevent exhaustion {
+    event.cancel();
+}

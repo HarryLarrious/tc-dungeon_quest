@@ -1,0 +1,7 @@
+// Players never take damage: every Player Take Damage event (falls, mobs,
+// other players, fire, drowning, ...) is cancelled with the Cancel Event game
+// action. lscancel keeps it cancelled even while the plot's code is down.
+
+lscancel playerevent takeDamage {
+    event.cancel();
+}

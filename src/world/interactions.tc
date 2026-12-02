@@ -1,0 +1,26 @@
+// Block interactions: right-clicking blocks is cancelled everywhere except on
+// the blocks listed here (doors, levers, chests players are meant to use).
+// Add a block by its plot coordinates; matched by block, so any point on the
+// block counts. Both halves of a door need an entry.
+
+/** Blocks players may right-click. */
+function interactableBlocks(): list[loc] {
+    return [
+        loc(212, 83, 128),   // wizard tower door, lower half
+        loc(212, 84, 128),   // wizard tower door, upper half
+    ];
+}
+
+/** 1 if the block at l is on the interactable list, else 0. */
+function interactAllowed(l: loc): num {
+    line bx = num.floor(l.x);
+    line by = num.floor(l.y);
+    line bz = num.floor(l.z);
+    for (line a of interactableBlocks()) {
+        line b = a as loc;
+        if (num.floor(b.x) == bx && num.floor(b.y) == by && num.floor(b.z) == bz) {
+            return 1;
+        }
+    }
+    return 0;
+}
