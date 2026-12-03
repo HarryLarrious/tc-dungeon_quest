@@ -3,10 +3,10 @@
 #
 # Layout (x = west -> east, z = north -> south):
 #   * open ocean on the west edge, sandy coast, a rolling grass valley
-#   * a horseshoe of tall canyon-wall mountains: it runs along the north edge,
+#   * a horseshoe of snow-capped peaks, ridges and gullies: it runs along the north edge,
 #     curves around the east (back) end, and returns along the south edge.
 #     Both arms taper down and sink into the ocean in the west.
-#   * mountain faces are near-vertical, ledged and banded with rock strata
+#   * summits and saddles are hand-placed (RIDGE); spurs run down from each one
 #   * three flat building pads (plaza, shop, blacksmith) levelled to y = L.
 #     The buildings themselves are built in-game and captured with @send;
 #     gen_spawnbuilds.py places those captures after this terrain.
@@ -287,6 +287,7 @@ def tower_weight(x, z):
 
 # ---------------------------------------------------------------- heightmap
 height = array.array("h", [0] * (W * D))
+GROUND = [(0.0, 0.0)] * (W * D)                              # (ground without the wall, wall height) per column
 
 for z in range(D):
     for x in range(W):
@@ -317,6 +318,7 @@ for z in range(D):
                 mtn = m
 
         h = base + foot + mtn
+        GROUND[z * W + x] = (base + foot, mtn)
         if not args.no_pads:
             pw = pad_weight(x, z)
             if pw > 0:
@@ -572,6 +574,325 @@ for start in range(W * D):
 if n_hollows:
     print(f"{n_hollows} inland hollow(s) filled as ponds")
 
+# --------------------------------------------------------------- mountains
+# The horseshoe's real shape. The wall computed above only lays out the valley,
+# the waterfall and the caves; here it is replaced by mountains built the way a
+# person would: hand-placed summits and saddles (RIDGE), spurs running down from
+# every summit to the valley and the outer side, gullies left between the spurs,
+# then grassy foothills. Detail comes from the skeleton, not per-column noise.
+# The waterfall cliff, the ledge cave, the tower site and the river banks keep
+# the ground they already have (keep_weight).
+RIDGE = [                                                   # (x, z, crest height), west -> round -> west
+    # north arm: a low headland, then one long massif with its top set off-centre
+    (20, 46, 56), (40, 41, 84), (56, 44, 92), (74, 38, 104), (96, 32, 133), (110, 35, 128),
+    (128, 30, 143), (150, 33, 139), (166, 28, 161), (180, 31, 168), (196, 38, 150),
+    # the gap above the waterfall side, then the big eastern massif: twin tops and a long shoulder
+    (214, 46, 126), (232, 60, 138), (249, 80, 160), (257, 98, 157), (262, 120, 172), (267, 138, 187),
+    (264, 154, 178), (258, 172, 158), (262, 190, 152),
+    # south arm: a notch, a blunt block of a mountain, a long falling ridge to the sea
+    (250, 212, 124), (238, 232, 147), (224, 248, 169), (206, 256, 166), (188, 263, 148), (166, 264, 142),
+    (146, 268, 119), (124, 266, 126), (100, 261, 121), (80, 265, 99), (58, 258, 88), (38, 260, 72), (20, 253, 56)]
+SLOPE_MAIN, SLOPE_SPUR = 2.6, 2.4                          # blocks down per block away from a crest
+
+
+def spine_side(x, z):
+    """+1 on the valley side of the horseshoe, -1 outside."""
+    best, side = 1e18, 1
+    for ax, az, dx, dz, l2 in SEGS:
+        px, pz = x - ax, z - az
+        t = max(0.0, min(1.0, (px * dx + pz * dz) / l2))
+        d2 = (px - t * dx) ** 2 + (pz - t * dz) ** 2
+        if d2 < best:
+            best, side = d2, 1 if dx * pz - dz * px > 0 else -1
+    return side
+
+
+def crest_lines():
+    """Every ridge segment: (x0, z0, y0, x1, z1, y1, slope)."""
+    rng = random.Random(seed + 600)
+    out = []
+    for a, b in zip(RIDGE, RIDGE[1:]):
+        # the crest is broken up, not a straight line: it holds its height, then
+        # steps down past knobs and notches, swinging from side to side
+        n = 5
+        hold = rng.choice((0.6, 0.8, 1.3, 1.7))
+        tl = math.hypot(b[0] - a[0], b[1] - a[1])
+        nx, nz = -(b[1] - a[1]) / tl, (b[0] - a[0]) / tl
+        prev = a
+        for j in range(1, n + 1):
+            t = j / n
+            w = rng.uniform(-3.5, 3.5) if j < n else 0.0
+            y = a[2] + (b[2] - a[2]) * t ** hold + (rng.choice((-6, -4, -2, 1, 2, 4)) if j < n else 0)
+            c = (a[0] + (b[0] - a[0]) * t + nx * w, a[1] + (b[1] - a[1]) * t + nz * w, y)
+            out.append((*prev, *c, SLOPE_MAIN))
+            prev = c
+        # the broad body the crest stands on, so ridges aren't thin fins
+        out.append((a[0], a[1], 64 + (a[2] - 64) * 0.78, b[0], b[1], 64 + (b[2] - 64) * 0.78, 1.7))
+    for k in range(1, len(RIDGE) - 1):
+        (x, z, y), p, q = RIDGE[k], RIDGE[k - 1], RIDGE[k + 1]
+        summit = y > p[2] and y > q[2]
+        tl = math.hypot(q[0] - p[0], q[1] - p[1])
+        nx, nz = -(q[1] - p[1]) / tl, (q[0] - p[0]) / tl     # towards the valley
+        for side in (1, -1):
+            base_a = math.atan2(nz * side, nx * side)
+            angs = (-0.6, 0.45) if summit and y > 145 else (rng.uniform(-0.5, 0.5),) if summit or rng.random() < 0.55 else ()
+            for da in angs:
+                a = base_a + da + rng.uniform(-0.18, 0.18)
+                run = (y - 66) / rng.uniform(1.7, 2.3) * (1.0 if side > 0 else 1.1)
+                n = max(3, int(run / 8))
+                px, pz, py = x, z, y
+                for j in range(1, n + 1):
+                    t = j / n
+                    a += rng.uniform(-0.28, 0.28)
+                    cx_, cz_ = px + math.cos(a) * run / n, pz + math.sin(a) * run / n
+                    cy = 64 + (y - 64) * (1 - t) ** 1.12 + (rng.uniform(1, 8) if j < n else -2)   # shoulders
+                    cy = min(cy, py - 1)
+                    out.append((px, pz, py, cx_, cz_, cy, SLOPE_SPUR + rng.uniform(-0.25, 0.35)))
+                    # a short side rib off the shoulder, left or right
+                    if 1 <= j < n and rng.random() < 0.75:
+                        ra = a + rng.choice((-1, 1)) * rng.uniform(0.7, 1.1)
+                        rl = (cy - 66) / 3.8
+                        if rl > 4:
+                            out.append((cx_, cz_, cy, cx_ + math.cos(ra) * rl, cz_ + math.sin(ra) * rl,
+                                        cy - rl * 2.0, SLOPE_SPUR + 0.5))
+                    px, pz, py = cx_, cz_, cy
+    if FALLS is not None:                                   # the buttress the waterfall comes out of
+        fx_, fz_, t_ = FALLS[0], (FALLS[1] + FALLS[2]) / 2, FALLS[4]
+        out += [(253, 85, 164, fx_ + 16, fz_ - 2, t_ + 25, 2.2),
+                (fx_ + 16, fz_ - 2, t_ + 25, fx_ + 4, fz_, t_ + 11, 1.7),
+                (fx_ + 6, fz_, t_ + 12, fx_ - 1, fz_ - 13, t_ - 14, 1.9),
+                (fx_ + 6, fz_, t_ + 12, fx_ + 5, fz_ + 14, t_ - 10, 1.9)]
+    return out
+
+
+# gently bent sampling positions, so crests and gullies aren't ruler-straight
+_sf = [0.0] * (W * D)                                       # how steep the faces are here: blunt to sheer
+_wx = [0.0] * (W * D)
+_wz = [0.0] * (W * D)
+for z in range(D):
+    for x in range(W):
+        _wx[z * W + x] = x + (fbm(x, z, seed + 610, 24, 2) - 0.5) * 11
+        _wz[z * W + x] = z + (fbm(x, z, seed + 611, 24, 2) - 0.5) * 11
+        _sf[z * W + x] = 0.62 + 0.85 * ss((fbm(x, z, seed + 615, 34, 2) - 0.25) / 0.5)
+crag = [0.0] * (W * D)                                      # height of the mountain skeleton per column
+for ax, az, ay, bx, bz, by, sl_ in crest_lines():
+    R = (max(ay, by) - 60) / (sl_ * 0.6) + 7
+    dx, dz = bx - ax, bz - az
+    l2 = dx * dx + dz * dz or 1e-9
+    for z in range(max(0, int(min(az, bz) - R)), min(D, int(max(az, bz) + R) + 1)):
+        for x in range(max(0, int(min(ax, bx) - R)), min(W, int(max(ax, bx) + R) + 1)):
+            i = z * W + x
+            px, pz = _wx[i] - ax, _wz[i] - az
+            t = (px * dx + pz * dz) / l2
+            t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
+            v = ay + (by - ay) * t - sl_ * _sf[i] * math.hypot(px - t * dx, pz - t * dz)
+            if v > crag[i]:
+                crag[i] = v
+
+# distance from the river, its banks and the ponds
+wet_d = [99.0] * (W * D)
+q = deque()
+for i in range(W * D):
+    if water_top[i] and water_top[i] < SEA + 25:
+        wet_d[i] = 0.0
+        q.append(i)
+while q:
+    i = q.popleft()
+    if wet_d[i] >= 30:
+        continue
+    x, z = i % W, i // W
+    for j in ((i - 1) if x else -1, (i + 1) if x < W - 1 else -1, (i - W) if z else -1, (i + W) if z < D - 1 else -1):
+        if j >= 0 and wet_d[j] > wet_d[i] + 1:
+            wet_d[j] = wet_d[i] + 1
+            q.append(j)
+
+
+def keep(x, z):
+    """(weight, height needed) where the laid-out ground must stay as it is. Old
+    cliff above the needed height is not kept, only what the feature sits in."""
+    out = (tower_weight(x, z), 0.0)
+    n_ = (fbm(x, z, seed + 614, 9, 2) - 0.5) * 8
+    if FALLS is not None:
+        fx_, fz_ = FALLS[0], (FALLS[1] + FALLS[2]) / 2
+        w = 1 - ss((math.hypot(x - max(fx_ - 14, min(fx_ + 13, x)), z - fz_) - 5) / 9)
+        if w > out[0]:
+            out = (w, FALLS[4] + 8 + n_)
+    w = 1 - ss((math.hypot(x - 141, (z - 66) * 1.1) - 11) / 10)   # the ledge cave's ledge and mouth
+    return (w, 98 + n_) if w > out[0] else out
+
+
+mtn_col = bytearray(W * D)                                  # columns that belong to the new mountains
+newh = [float(v) for v in height]
+for z in range(D):
+    for x in range(W):
+        i = z * W + x
+        g0, m_old = GROUND[i]
+        if water_top[i] or (m_old <= 0 and crag[i] <= g0 - 8):
+            continue
+        r = crag[i]
+        up = max(0.0, r - g0)
+        if up > 0:
+            # cliff bands: sheer steps with sloping benches between, on most faces,
+            # dipping and swelling along the mountain instead of running level
+            ml = ss((fbm(x, z, seed + 612, 40, 2) - 0.36) / 0.16)
+            tilt = 0.14 * x + 0.10 * z + fbm(x, z, seed + 616, 30, 2) * 18
+            r = r * (1 - ml) + (terrace(r + tilt, 17.0, 0.62) - tilt) * ml
+            r += (fbm(x, z, seed + 613, 17, 2) - 0.5) * min(8.0, up * 0.25)
+        # valley side: never past the old foot by more than a few blocks, never on the river
+        d, sx = spine_query(x, z)
+        if spine_side(x, z) > 0:
+            dw = max(0.0, d + (fbm(x, z, seed + 5, 38, 3) - 0.5) * 30)
+            inside = 15 + 11 * fbm(x, z, seed + 6, 90, 2) + WS - dw
+            r = min(r, g0 + 2.6 * max(0.0, inside + 8))
+        r = min(r, g0 + 2.2 * max(0.0, wet_d[i] - 9))
+        g = g0 if m_old > 0.5 else float(height[i])
+        k = 13.0                                            # soft join: an apron where rock meets ground
+        dd = abs(g - r)
+        h = max(g, r) + ((k - dd) ** 2 / (4 * k) if dd < k and r > g - k else 0.0)
+        if 150 < x < 180 and 36 < z < 66:                   # rock over the ledge cave's chamber
+            h = max(h, 101 - 0.9 * max(0.0, math.hypot(x - 163, z - 51) - 10))
+        h = min(h, max(g0, TOWER_L + 2.4 * max(0.0, math.hypot(x - TOWER[0], z - TOWER[1]) - 16)))   # room for the tower
+        kw, need = keep(x, z)
+        if kw > 0:
+            old = height[i]
+            h = h * (1 - kw) + (min(old, max(h, need)) if need else old) * kw
+        if h > CAP:
+            h = CAP + 14 * (1 - math.exp(-(h - CAP) / 14.0))
+        if r > g - 2 or m_old > 2:
+            mtn_col[i] = 1
+        newh[i] = h
+
+
+def erode(drops, seed_):
+    """Rain on the mountains: each drop runs downhill, cutting where it speeds up
+    and dropping its load where it slows, which carves branching gullies and
+    builds fans at their feet. Only mountain columns change, never the keep zones."""
+    rng = random.Random(seed_)
+    src = [i for i in range(W * D) if mtn_col[i] and newh[i] > SEA + 12 and 3 < i % W < W - 4 and 3 < i // W < D - 4]
+    soft = {}
+    ring = [(dx, dz, 1.6 - math.hypot(dx, dz)) for dz in (-1, 0, 1) for dx in (-1, 0, 1)]
+    tot = sum(w for _, _, w in ring)
+
+    def grip(i):
+        if i not in soft:
+            soft[i] = 0.0 if not mtn_col[i] or water_top[i] else 1.0 - min(1.0, keep(i % W, i // W)[0] * 1.5)
+        return soft[i]
+
+    for _ in range(drops):
+        i = rng.choice(src)
+        fx_, fz_ = i % W + rng.random(), i // W + rng.random()
+        vx = vz = 0.0
+        speed, water, load = 1.0, 1.0, 0.0
+        for _ in range(48):
+            ix, iz = int(fx_), int(fz_)
+            if not (2 < ix < W - 4 and 2 < iz < D - 4):
+                break
+            i = iz * W + ix
+            u, v = fx_ - ix, fz_ - iz
+            a, b, c, d = newh[i], newh[i + 1], newh[i + W], newh[i + W + 1]
+            gx = (b - a) * (1 - v) + (d - c) * v
+            gz = (c - a) * (1 - u) + (d - b) * u
+            h0 = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+            vx, vz = vx * 0.25 - gx * 0.75, vz * 0.25 - gz * 0.75
+            m = math.hypot(vx, vz)
+            if m < 1e-6:
+                break
+            vx, vz = vx / m, vz / m
+            fx_ += vx
+            fz_ += vz
+            jx, jz = int(fx_), int(fz_)
+            j = jz * W + jx
+            u2, v2 = fx_ - jx, fz_ - jz
+            h1 = ((newh[j] * (1 - u2) + newh[j + 1] * u2) * (1 - v2)
+                  + (newh[j + W] * (1 - u2) + newh[j + W + 1] * u2) * v2)
+            dh = h1 - h0
+            cap = max(-dh, 0.05) * speed * water * 1.6
+            if dh > 0 or load > cap:
+                amt = min(load, dh) if dh > 0 else (load - cap) * 0.25
+                load -= amt
+                for k, w in ((i, (1 - u) * (1 - v)), (i + 1, u * (1 - v)), (i + W, (1 - u) * v), (i + W + 1, u * v)):
+                    newh[k] += amt * w * grip(k)
+            else:
+                amt = min((cap - load) * 0.22, -dh * 0.5)
+                for dx, dz, w in ring:
+                    k = i + dz * W + dx
+                    newh[k] -= amt * w / tot * grip(k)
+                load += amt
+            speed = math.sqrt(max(0.05, min(9.0, speed * speed - dh * 0.35)))
+            water *= 0.975
+
+
+def settle(passes, limit):
+    """Rock steeper than `limit` crumbles on to the column below it, so needles
+    and slots fill in. Cliffs on the harder bands are allowed to stay sheer."""
+    cols = [i for i in range(W * D) if mtn_col[i] and 0 < i % W < W - 1 and 0 < i // W < D - 1
+            and not water_top[i] and keep(i % W, i // W)[0] < 0.2]
+    lim = {i: limit + 3.5 * ss((fbm(i % W, i // W, seed + 631, 22, 2) - 0.5) / 0.2) for i in cols}
+    for _ in range(passes):
+        for i in cols:
+            j = min((i - 1, i + 1, i - W, i + W), key=newh.__getitem__)
+            over = newh[i] - newh[j] - lim[i]
+            if over > 0 and j in lim:
+                newh[i] -= over * 0.4
+                newh[j] += over * 0.4
+
+
+settle(6, 2.8)
+erode(32000, seed + 630)
+settle(8, 2.6)
+# knock off single-column spikes and pits
+for i in range(W * D):
+    x, z = i % W, i // W
+    if mtn_col[i] and not water_top[i]:
+        v = newh[i]
+        if 0 < x < W - 1 and 0 < z < D - 1 and keep(x, z)[0] < 0.5:
+            nb = sorted((newh[i - 1], newh[i + 1], newh[i - W], newh[i + W]))
+            v = max(nb[0], min(nb[3], v))
+        height[i] = max(Y0 + 1, min(TOP - 1, int(round(v))))
+
+# broad steepness (blocks per block over a 5x5 window) and how hollow/sharp the ground is
+steep = [0.0] * (W * D)
+hollow = [0.0] * (W * D)
+for i in range(W * D):
+    if not mtn_col[i]:
+        continue
+    x, z = i % W, i // W
+    x0, x1, z0, z1 = max(0, x - 2), min(W - 1, x + 2), max(0, z - 2), min(D - 1, z + 2)
+    steep[i] = math.hypot((height[z * W + x1] - height[z * W + x0]) / (x1 - x0),
+                          (height[z1 * W + x] - height[z0 * W + x]) / (z1 - z0))
+    x0, x1, z0, z1 = max(0, x - 5), min(W - 1, x + 5), max(0, z - 5), min(D - 1, z + 5)
+    hollow[i] = (height[z * W + x0] + height[z * W + x1] + height[z0 * W + x] + height[z1 * W + x]) / 4 - height[i]
+
+
+def rock_at(x, y, z):
+    """Calm rock that follows the form: light andesite on ridges, stone on the
+    faces, dark tuff down the gullies, a thin tilted seam now and then."""
+    q_ = y + 0.22 * x + 0.13 * z + (_wx[z * W + x] - x) * 0.8
+    if q_ % 31 < 2.4:
+        return TUFF
+    v = (fbm(x + y * 0.6, z - y * 0.6, seed + 620, 26, 2) - 0.5) * 14 - hollow[z * W + x]
+    return ANDESITE if v > 2.2 else STONE if v > -2.0 else TUFF
+
+
+def mountain_top(i, h, sl, x, z):
+    """Surface of a mountain column: (block or None for bare rock, how deep it goes)."""
+    s_, n_ = steep[i], fbm(x, z, seed + 621, 16, 2) - 0.5
+    deep = max(1, min(sl, 7))                               # cover the riser too, so slopes aren't striped
+    snowline = SEA + 70 + (fbm(x, z, seed + 71, 40, 2) - 0.5) * 22 - min(6.0, max(-6.0, hollow[i])) * 1.2
+    if h >= snowline:
+        if s_ < 2.4 + min(1.4, (h - snowline) / 24) + n_ * 2.4:
+            return SNOW, deep + 1
+        return None, 0
+    grassline = SEA + 42 + (fbm(x, z, seed + 72, 30, 2) - 0.5) * 22 + min(8.0, max(-8.0, hollow[i])) * 1.5
+    if h <= grassline and s_ < 1.95 + n_ * 1.4:
+        return (MOSS if n_ > 0.17 else GRASS), deep
+    if hollow[i] > 1.5 and s_ < 2.5 + n_:                   # scree fans in the gully bottoms
+        return GRAVEL, deep
+    if s_ < 1.0 + n_ * 0.6:
+        return MOSS if h < snowline - 14 else GRAVEL, 1
+    return None, 0
+
+
 # steepness of every column (max drop to a 4-neighbour)
 slope = bytearray(W * D)
 for z in range(D):
@@ -583,29 +904,6 @@ for z in range(D):
                 abs(h - height[i - W if z else i]),
                 abs(h - height[i + W if z < D - 1 else i]))
         slope[i] = min(m, 127)
-
-# ------------------------------------------------------------- rock strata
-# Horizontal bands of stone/andesite/tuff/... so cliff faces read as layered rock.
-# Each column shifts the bands a little (off) so layers undulate across the walls.
-_rng = random.Random(seed * 7 + 1)
-_MIX = [(STONE, 6), (ANDESITE, 3), (TUFF, 2), (GRANITE, 2), (DIORITE, 1), (CALCITE, 1)]
-_pool = [m for m, w in _MIX for _ in range(w)]
-STRATA = []
-_last = None
-while len(STRATA) < YB + 40:
-    m = _rng.choice(_pool)
-    if m == _last:
-        continue
-    _last = m
-    STRATA += [m] * (_rng.choice([1, 2]) if m == CALCITE else _rng.choice([2, 3, 3, 4, 5, 6, 8]))
-
-OFF = 10
-ROCK = {}
-for off in range(-OFF, OFF + 1):
-    deep_y = Y0 + 10 + off // 2
-    ROCK[off] = bytearray(DEEPSLATE if (Y0 + i) < deep_y else STRATA[i + off + OFF]
-                          for i in range(YB))
-
 
 # ------------------------------------------------------------------ surface
 def pick_top(h, sl, x, z):
@@ -673,10 +971,17 @@ for z in range(D):
         h = height[i]
         sl = slope[i]
         n = h - Y0 + 1                                      # blocks of ground in this column
-        off = max(-OFF, min(OFF, int((fbm(x, z, seed + 11, 60, 2) - 0.5) * 16)))
-        col = bytearray(ROCK[off][:n])
+        deep_n = min(n, 10 + int((fbm(x, z, seed + 11, 60, 2) - 0.5) * 8))
+        col = bytearray([DEEPSLATE]) * deep_n + bytearray([STONE]) * (n - deep_n)
+        if sl > 1 or mtn_col[i]:                            # only rock that can show gets its colour
+            for k in range(max(deep_n, n - sl - 3), n):
+                col[k] = rock_at(x, Y0 + k, z)
 
-        top = pick_top(h, sl, x, z)
+        cover = 1
+        if mtn_col[i] and h > SEA + 2:
+            top, cover = mountain_top(i, h, sl, x, z)
+        else:
+            top = pick_top(h, sl, x, z)
         wt = water_top[i]
         if wt > h:                                          # river / pond / stream bed
             r = h2(x, z, seed + 409)
@@ -684,7 +989,13 @@ for z in range(D):
         if top is not None:
             tops[i] = top
             col[n - 1] = top
-            if top in (GRASS, COARSE, MOSS):
+            if mtn_col[i] and h > SEA + 2:
+                for k in range(1, cover):
+                    col[n - 1 - k] = top
+                if top in (GRASS, MOSS):
+                    for k in range(cover, cover + 2):
+                        col[n - 1 - k] = DIRT
+            elif top in (GRASS, COARSE, MOSS):
                 for k in range(1, 4):
                     col[n - 1 - k] = DIRT
             elif top in (SAND, GRAVEL, CLAY):
@@ -1196,7 +1507,7 @@ def plant_cell(cell, salt, base, chance, gap, gx, gz):
         return
     i = z * W + x
     g = height[i]
-    if tops[i] not in (GRASS, MOSS, COARSE) or slope[i] > 1 or g < SEA + 2:
+    if tops[i] not in (GRASS, MOSS, COARSE) or slope[i] > (2 if mtn_col[i] else 1) or not SEA + 2 <= g <= SEA + 48:
         return
     if any(water_top[min(D - 1, max(0, z + dz)) * W + min(W - 1, max(0, x + dx))]
            for dz in (-3, 0, 3) for dx in (-3, 0, 3)):
