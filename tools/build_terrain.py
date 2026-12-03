@@ -78,7 +78,7 @@ VALID = set(_ids) or None
 if VALID is not None:
     VALID |= {f"{c}_wool_slab" for c in ("white", "red", "green", "lime")}
     # poplar wood set (in-game captures contain stripped_poplar_wood, poplar_trapdoor, ...)
-    VALID |= {"poplar_log", "red_poplar_leaves", "orange_poplar_leaves", "yellow_poplar_leaves"}
+    VALID |= {"poplar_log", "poplar_wood", "red_poplar_leaves", "orange_poplar_leaves", "yellow_poplar_leaves"}
 if VALID is None:
     print("warning: terracotta block id lists not found, skipping name validation")
 
@@ -131,6 +131,7 @@ SAND_SLAB = block("smooth_sandstone_slab")
 LOG_Y = block("poplar_log|axis=y")
 LOG_X = block("poplar_log|axis=x")
 LOG_Z = block("poplar_log|axis=z")
+WOOD = block("poplar_wood|axis=y")                          # bark on every side: trunks and limbs
 LEAVES = [block(f"{c}_poplar_leaves|persistent=true") for c in ("red", "orange", "yellow")]
 # waterfall + river. Builds go in without block updates, so the falling water
 # stays exactly as placed; level=8 is falling water (renders as a cascade).
@@ -950,177 +951,287 @@ print(f"footpaths (tower -> statue, plaza -> training yard): {n_path} columns")
 
 
 # ------------------------------------------------------------------- trees
-# Hand-made-looking pines in autumn poplar colours. Every tree is generated
-# from its own seed, so no two match: whorls of foliage around a log trunk,
-# ragged ring edges, drooping tips, short log branches, root flares and a
-# spike on top. Four kinds for variety:
-#   spire     tall and narrow, many thin whorls (mountain edges)
-#   fir       shorter and full, wide overlapping skirts (valley floor)
-#   windswept leaning trunk, foliage pushed to one side
-#   young     small cone, fills gaps between the big ones
+# Tall hand-built-looking pines in autumn poplar colours, each generated from
+# its own seed. The style (not the layouts) follows builder-made spruces:
+#   * a small root flare under a slim trunk that wanders and thins upwards
+#   * separate drooping log branches, each with its own leaf clump, bunched
+#     into uneven bursts with notches in the outline between them
+#   * a loose sleeve of leaves hugging the trunk between the bursts
+#   * a long ragged taper ending in a few single leaves
+# Kinds:
+#   spire     tallest and slim (mountain edges)
+#   fir       fuller, longer lower branches (valley floor)
+#   windswept leaning trunk, branches longer on one side
+#   young     small and slender, fills gaps between the big ones
 TREE_FREE = {AIR, SHORT_GRASS, FERN, BUSH, DANDELION, POPPY, GRASS_SLAB}
+TREE_PARTS = TREE_FREE | set(LEAVES)
 
 
-def free(x, y, z):
+def saved_boxes():
+    """Boxes covered by captured regions: they are placed over the terrain, so a
+    branch growing into one would be cut off flat at its edge."""
+    out = []
+    root_ = os.path.join(REPO, "tools", "regions")
+    for name in sorted(os.listdir(root_)) if os.path.isdir(root_) else []:
+        lo, hi = [999] * 3, [-1] * 3
+        for f in os.listdir(os.path.join(root_, name)):
+            if not (f.startswith("chunk_") and f.endswith(".json")):
+                continue
+            with open(os.path.join(root_, name, f)) as fh:
+                b = json.loads(gzip.decompress(base64.b64decode(json.load(fh)["data"])))
+            for k in range(3):
+                o = math.floor(b["Origin"][k])
+                lo[k], hi[k] = min(lo[k], o), max(hi[k], o + b["Size"][k] - 1)
+        if hi[0] >= 0:
+            out.append((*lo, *hi))
+    return out
+
+
+SAVED = saved_boxes()
+
+
+def free(x, y, z, ok=TREE_FREE):
     if not (0 <= x < W and 0 <= z < D and Y0 <= y <= TOP):
         return False
     i = z * W + x
     if path_dist.get(i, 99) < 2.2 and y <= height[i] + 5:   # footpath headroom: canopy only overhangs up high
         return False
-    return vol[(z * YB + (y - Y0)) * W + x] in TREE_FREE
+    if any(a <= x <= d and b <= y <= e and c <= z <= f for a, b, c, d, e, f in SAVED):
+        return False
+    return vol[(z * YB + (y - Y0)) * W + x] in ok
 
 
-def leaf_colour(rng, main):
-    """Mostly the tree's own colour, flecked with its neighbour hues."""
-    r = rng.random()
-    if r < 0.72:
-        return LEAVES[main]
-    if r < 0.90:
-        return LEAVES[min(2, main + 1)]
-    return LEAVES[max(0, main - 1)]
+def leaf(x, y, z, m):
+    if free(x, y, z):
+        put(x, y, z, m)
 
 
-def accent(main):
-    """The hue one step over, used for the stepped top of each tier."""
-    return 1 if main != 1 else 2
+def wood(x, y, z):
+    """Wood may replace the tree's own leaves, never the ground or a building."""
+    if free(x, y, z, TREE_PARTS):
+        put(x, y, z, WOOD)
+        return True
+    return False
 
 
-def whorl(cx, y, cz, R, rng, main, lean=(0.0, 0.0), droop=True):
-    """One ragged ring of foliage at height y, radius R, optionally shifted."""
-    ox, oz = lean
-    rr = int(R + 2)
-    for dz in range(-rr, rr + 1):
-        for dx in range(-rr, rr + 1):
-            fx, fz = dx - ox, dz - oz
-            d = math.hypot(fx, fz)
-            # ragged rim, centred so small rings don't vanish; +0.3 keeps at least a plus
-            edge = R + 0.3 + (h2(cx * 3 + dx, cz * 3 + dz, y + rng.randint(0, 3)) - 0.5) * 0.9
-            if d > edge:
-                continue
-            x, z = cx + dx, cz + dz
-            if free(x, y, z):
-                put(x, y, z, leaf_colour(rng, main))
-            # tips hang down a block at the rim, more on the cardinal points
-            if droop and d > edge - 1.0 and R >= 1.5 and (dx == 0 or dz == 0 or rng.random() < 0.3):
-                if free(x, y - 1, z):
-                    put(x, y - 1, z, leaf_colour(rng, main))
+SIDES = ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0))
 
 
-def branch(cx, y, cz, length, rng):
-    """Short log branches from the trunk into a whorl."""
-    dirs = [(1, 0, LOG_X), (-1, 0, LOG_X), (0, 1, LOG_Z), (0, -1, LOG_Z)]
-    rng.shuffle(dirs)
-    for dx, dz, log in dirs[:rng.randint(2, 4)]:
-        for k in range(1, length + 1):
-            if free(cx + dx * k, y, cz + dz * k):
-                put(cx + dx * k, y, cz + dz * k, log)
-
-
-def roots(cx, g, cz, rng):
-    """Root flare: log stubs beside the trunk where the ground is level."""
-    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        x, z = cx + dx, cz + dz
-        if 0 <= x < W and 0 <= z < D and height[z * W + x] == g and rng.random() < 0.6:
-            if free(x, g + 1, z):
-                put(x, g + 1, z, LOG_Y)
+def limb(x0, y0, z0, ang, length, droop, hue, rng):
+    """One drooping branch: a thin crooked log with a leaf clump along its outer half."""
+    x, y, z = x0, float(y0), z0
+    logs = []
+    n = max(2, round(length))
+    for k in range(1, n + 1):
+        ang += rng.uniform(-0.22, 0.22)
+        x += math.cos(ang)
+        z += math.sin(ang)
+        y -= droop * (0.45 + 0.9 * k / n)                   # bends down more towards the tip
+        logs.append((round(x), round(y), round(z)))
+    bare = max(1, n - rng.choice((1, 1, 2)))                # the last step or two is foliage only
+    placed = []
+    for c in logs[:bare]:
+        if not wood(*c):
+            break
+        placed.append(c)
+    if not placed:
+        return
+    for k, (a, b, c) in enumerate(placed):
+        p = 0.45 if k == 0 and n > 3 else 0.84
+        for dx, dy, dz in SIDES:
+            if rng.random() < (p * 0.6 if dy < 0 else p):
+                leaf(a + dx, b + dy, c + dz, hue)
+    if len(placed) == bare:
+        px, py, pz = placed[-1]
+        for a, b, c in logs[bare:]:
+            leaf(px, b, pz, hue)                            # keeps the tip joined face to face
+            leaf(a, b, pz, hue)
+            leaf(a, b, c, hue)
+            if rng.random() < 0.6:
+                leaf(a, b - 1, c, hue)                      # hanging tip
+            if rng.random() < 0.5:
+                s = rng.choice((-1, 1))
+                leaf(a + round(-math.sin(ang)) * s, b, c + round(math.cos(ang)) * s, hue)
+            px, pz = a, c
 
 
 def grow(kind, cx, cz, g, rng):
     main = rng.randrange(3)
-    if kind == "young":
-        H = rng.randint(5, 7)
-        for y in range(g + 1, g + H):
-            put(cx, y, cz, LOG_Y)
-        for i, y in enumerate(range(g + 2, g + H + 1)):
-            R = max(0.7, (H - 1 - i) * 0.5)
-            whorl(cx, y, cz, R, rng, main, droop=False)
-        put(cx, g + H + 1, cz, LEAVES[main])
-        return
+    hue = LEAVES[main]                                      # one solid colour per tree
 
-    if kind == "spire":
-        H, base, R0 = rng.randint(15, 20), rng.randint(4, 5), rng.uniform(3.4, 4.2)
-    elif kind == "fir":
-        H, base, R0 = rng.randint(11, 14), 2, rng.uniform(4.2, 5.2)
-    else:  # windswept
-        H, base, R0 = rng.randint(11, 15), 4, rng.uniform(3.4, 4.2)
+    #                       height    bare trunk  reach (low)  droop  trunk radius
+    H, bare, reach, droop, girth = {
+        "spire":     (rng.randint(30, 38), rng.randint(5, 8), rng.uniform(4.9, 5.7), 0.62, 0.95),
+        "fir":       (rng.randint(25, 31), rng.randint(4, 6), rng.uniform(5.4, 6.3), 0.55, 0.95),
+        "windswept": (rng.randint(22, 28), rng.randint(5, 7), rng.uniform(4.6, 5.4), 0.45, 0.85),
+        "young":     (rng.randint(11, 17), rng.randint(2, 3), rng.uniform(2.6, 3.3), 0.55, 0.6),
+    }[kind]
+    H = min(H, TOP - g - 1)
+    young = kind == "young"
+    lean_a = rng.uniform(0, math.tau)
+    lean = rng.uniform(2.0, 3.5) if kind == "windswept" else 0.0
+    ph1, ph2 = rng.uniform(0, math.tau), rng.uniform(0, math.tau)
+    wander = 0.25 if young else rng.uniform(0.4, 0.75)
+    spike = 2 if young else rng.randint(3, 5)               # single leaves on the very top
+    log_top = H - spike - (1 if young else 2)
 
-    # trunk stops under the crown (the windswept one kinks over once)
-    lx, lz = rng.choice(((1, 0), (-1, 0), (0, 1), (0, -1)))
-    kink = g + H // 3 if kind == "windswept" else None
-    tx, tz = cx, cz
-    for y in range(g + 1, g + H):
-        if kink is not None and y == kink:
-            tx, tz = tx + lx, tz + lz
-            put(tx, y - 1, tz, LOG_X if lx else LOG_Z)
-        put(tx, y, tz, LOG_Y)
-    if H >= 11:
-        roots(cx, g, cz, rng)
+    def axis(dy):
+        t = dy / H
+        w = wander * math.sin(math.pi * min(1.0, t * 1.5))
+        off = lean * t ** 1.4
+        return (cx + w * math.sin(dy * 0.42 + ph1) + off * math.cos(lean_a),
+                cz + w * math.cos(dy * 0.37 + ph2) + off * math.sin(lean_a))
 
-    # tiers, bottom to top; spacing wobbles between 2 and 3 so it looks hand-placed
-    ys = []
-    y = g + base
-    while y < g + H - 1:
-        ys.append(y)
-        y += 2 if kind == "fir" else rng.choice((2, 2, 3))
-    for y in reversed(ys):                                  # top first: lower skirts tuck under
-        t = (y - g - base) / max(1, H - 1 - base)           # 0 at the bottom, 1 at the top
-        shape = 0.8 if kind == "fir" else 1.0
-        R = max(0.9, 0.6 + R0 * (1 - t) ** shape + rng.uniform(-0.3, 0.3))
-        tcx, tcz = (tx, tz) if kink is not None and y >= kink else (cx, cz)
-        shift = (lx * R * 0.4, lz * R * 0.4) if kind == "windswept" else (0.0, 0.0)
-        lowest = y == ys[0]
-        whorl(tcx, y, tcz, R, rng, main, lean=shift, droop=R >= 2.5 and not (lowest and kind != "fir"))
-        if R >= 1.8:                                        # stepped top of the tier, in the accent hue
-            whorl(tcx, y + 1, tcz, R - 1.4, rng, accent(main), lean=shift, droop=False)
-        if R > 2.4:
-            branch(tcx, y, tcz, int(R * 0.5), rng)
+    # trunk: 1-2 thick and knobbly, a single log for the last third
+    prev = (cx, cz)
+    for dy in range(1, log_top + 1):
+        t = dy / H
+        ax, az = axis(dy)
+        mx, mz = round(ax), round(az)
+        if abs(mx - prev[0]) + abs(mz - prev[1]) > 0:       # keep the core joined across a sideways step
+            wood(prev[0], g + dy, prev[1])
+        wood(mx, g + dy, mz)
+        prev = (mx, mz)
+        if t < 0.66 and not young:
+            r = girth * (1.0 - 0.45 * t / 0.66)
+            for dz in range(-1, 2):
+                for dx in range(-1, 2):
+                    if (dx or dz) and math.hypot(mx + dx - ax, mz + dz - az) < r - rng.uniform(0.0, 0.45):
+                        wood(mx + dx, g + dy, mz + dz)
 
-    # crown: small cap and a leaf point
-    whorl(tx, g + H - 1, tz, 0.9, rng, main, droop=False)
-    put(tx, g + H, tz, LEAVES[main])
-    if kind == "spire":
-        put(tx, g + H + 1, tz, LEAVES[main])
+    # root flare: ragged toes that reach down to the ground on a slope
+    flare = (0.9,) if young else (1.45, 0.95)
+    toes = [rng.uniform(-0.55, 0.3) for _ in range(8)]
+    for k, R in enumerate(flare):
+        for dz in range(-3, 4):
+            for dx in range(-3, 4):
+                d = math.hypot(dx, dz)
+                if d == 0 or d > R + toes[int((math.atan2(dz, dx) + math.pi) / math.tau * 8) % 8]:
+                    continue
+                x, z = cx + dx, cz + dz
+                if not (0 <= x < W and 0 <= z < D) or tops[z * W + x] == DIRT_PATH:
+                    continue
+                h = height[z * W + x]
+                if not g - 3 <= h <= g + 1:
+                    continue
+                if k == 0:
+                    for y in range(h + 1, g + 1):
+                        wood(x, y, z)
+                wood(x, g + 1 + k, z)
+
+    # branches: bursts of 4-5 limbs, a couple of short strays between them
+    turn = rng.uniform(0, math.tau)
+    dy = bare + 2.0
+    crown = H * (0.60 if young else 0.64)
+    while dy < crown:
+        t = (dy - bare) / (H - bare)
+        burst = rng.uniform(0.85, 1.12)
+        n = rng.randint(3, 4) if young else rng.randint(4, 6)
+        for k in range(n):
+            a = turn + math.tau * k / n + rng.uniform(-0.35, 0.35)
+            ly = min(crown + 1, max(bare + 1, dy + rng.uniform(-1.0, 1.2)))
+            L_ = reach * burst * (1.0 - 0.3 * t if t < 0.5 else 0.85 - 1.5 * (t - 0.5)) * rng.uniform(0.8, 1.15)
+            if lean:
+                L_ *= 1.0 + 0.35 * math.cos(a - lean_a)
+            ax, az = axis(ly)
+            limb(ax, g + ly, az, a, L_, droop * rng.uniform(0.7, 1.25), hue, rng)
+        turn += 2.4                                         # golden angle: bursts never line up
+        gap = rng.uniform(2.6, 3.4) if young else rng.uniform(4.8, 6.6)
+        if not young:
+            for _ in range(rng.randint(0, 2)):              # strays in the notch
+                ly = dy + gap * rng.uniform(0.4, 0.7)
+                if ly < crown:
+                    ax, az = axis(ly)
+                    limb(ax, g + ly, az, rng.uniform(0, math.tau), 2.6, droop, hue, rng)
+        dy += gap
+
+    # sleeve of leaves round the trunk, then the long taper
+    for dy in range(bare, log_top + 2):
+        t = (dy - bare) / max(1, log_top - bare)
+        ax, az = axis(min(dy, log_top))
+        mx, mz = round(ax), round(az)
+        if young:
+            R = 1.75 - 0.75 * t
+        else:
+            R = (1.4 + 0.65 * min(1.0, t * 4) if t < 0.62 else 2.15 - 1.1 * (t - 0.62) / 0.38)
+        R += 0.35 * math.sin(dy * 1.9 + ph1)                # lumpy, not a clean cone
+        R = max(1.0, R)
+        for dz in range(-3, 4):
+            for dx in range(-3, 4):
+                d = math.hypot(mx + dx - ax, mz + dz - az) if R > 1.3 else math.hypot(dx, dz)
+                if d > R + 0.05:
+                    continue
+                keep = 0.86 if d <= 1.45 else 0.62
+                if dy <= bare + 1:
+                    keep *= 0.45                            # frayed lower edge
+                if rng.random() < keep:
+                    leaf(mx + dx, g + dy, mz + dz, hue)
+    ax, az = axis(log_top)
+    mx, mz = round(ax), round(az)
+    for dy in range(log_top + 1, H + 1):
+        leaf(mx, g + dy, mz, hue)
 
 
 TOWN = (122, 112, 160, 190)                                 # keep the buildings and paths clear
 TREE_CELL = 9
+KEEP_OPEN = [(141, 70), (147, 96)]                          # ledge cave mouth, river bridge: no filler trees
 tree_list = []
 n_trees = {"spire": 0, "fir": 0, "windswept": 0, "young": 0}
-for gz in range(0, D, TREE_CELL):
-    for gx in range(0, W, TREE_CELL):
-        cell_rng = random.Random(seed * 1000003 + gz * 1009 + gx)
-        x = gx + cell_rng.randrange(TREE_CELL)
-        z = gz + cell_rng.randrange(TREE_CELL)
-        if not (2 <= x < W - 2 and 2 <= z < D - 2):
-            continue
-        if TOWN[0] <= x <= TOWN[2] and TOWN[1] <= z <= TOWN[3]:
-            continue
-        i = z * W + x
-        g = height[i]
-        if tops[i] not in (GRASS, MOSS, COARSE) or slope[i] > 1 or g < SEA + 2:
-            continue
-        if any(water_top[min(D - 1, max(0, z + dz)) * W + min(W - 1, max(0, x + dx))]
-               for dz in (-3, 0, 3) for dx in (-3, 0, 3)):
-            continue
-        if (not args.no_pads and pad_weight(x, z) > 0) or tower_weight(x, z) > 0:
-            continue
-        if path_dist.get(z * W + x, 99) < 4.0:
-            continue                                        # trunk keeps a couple of blocks off the path edge
-        if math.hypot(x - TRAIN[0], z - TRAIN[1]) < 9 or (x, z) in TRAIN_CLEAR_TREES:
-            continue                                        # the training yard clearing
-        # forest patches: dense groves, open meadows between them
-        forest = fbm(x, z, seed + 101, 55, 3)
-        if cell_rng.random() > 0.05 + 0.85 * ss((forest - 0.45) / 0.18):
-            continue
-        rel = g - SEA
-        r = cell_rng.random()
-        if rel > 16:
-            kind = "spire" if r < 0.6 else "windswept" if r < 0.85 else "young"
-        else:
-            kind = "fir" if r < 0.45 else "spire" if r < 0.7 else "young" if r < 0.88 else "windswept"
-        grow(kind, x, z, g, cell_rng)
-        n_trees[kind] += 1
-        tree_list.append((kind, x, g, z))
+
+
+def plant_pass(cell, salt, base, chance, gap):
+    """One jittered-grid planting. gap = least distance to any tree already there."""
+    for gz in range(0, D, cell):
+        for gx in range(0, W, cell):
+            plant_cell(cell, salt, base, chance, gap, gx, gz)
+
+
+def plant_cell(cell, salt, base, chance, gap, gx, gz):
+    cell_rng = random.Random(seed * 1000003 + gz * 1009 + gx + salt * 7001)
+    x = gx + cell_rng.randrange(cell)
+    z = gz + cell_rng.randrange(cell)
+    if not (2 <= x < W - 2 and 2 <= z < D - 2):
+        return
+    if TOWN[0] <= x <= TOWN[2] and TOWN[1] <= z <= TOWN[3]:
+        return
+    i = z * W + x
+    g = height[i]
+    if tops[i] not in (GRASS, MOSS, COARSE) or slope[i] > 1 or g < SEA + 2:
+        return
+    if any(water_top[min(D - 1, max(0, z + dz)) * W + min(W - 1, max(0, x + dx))]
+           for dz in (-3, 0, 3) for dx in (-3, 0, 3)):
+        return
+    if (not args.no_pads and pad_weight(x, z) > 0) or tower_weight(x, z) > 0:
+        return
+    if path_dist.get(z * W + x, 99) < 4.0:
+        return                                        # trunk keeps a couple of blocks off the path edge
+    if math.hypot(x - TRAIN[0], z - TRAIN[1]) < 9 or (x, z) in TRAIN_CLEAR_TREES:
+        return                                        # the training yard clearing
+    if gap and (math.hypot(x - TRAIN[0], z - TRAIN[1]) < 13
+                or any(math.hypot(x - a, z - c) < 6 for a, c in TRAIN_CLEAR_TREES)
+                or any(math.hypot(x - a, z - c) < 13 for a, c in KEEP_OPEN)
+                or any(math.hypot(x - a, z - c) < gap for _, a, _, c in tree_list)):
+        return                                              # fillers leave the yard and existing trunks alone
+    # forest patches: dense groves, open meadows between them
+    forest = fbm(x, z, seed + 101, 55, 3)
+    if cell_rng.random() > base + chance * ss((forest - 0.45) / 0.18):
+        return
+    rel = g - SEA
+    r = cell_rng.random()
+    if rel > 16:
+        kind = "spire" if r < 0.6 else "windswept" if r < 0.85 else "young"
+    else:
+        kind = "fir" if r < 0.45 else "spire" if r < 0.7 else "young" if r < 0.88 else "windswept"
+    if math.hypot(x - TRAIN[0], z - TRAIN[1]) < 12.5:
+        kind = "young"                                  # thick roots would spill onto the yard floor
+    if kind != "young" and any(k != "young" and math.hypot(a - x, c - z) < 6.5 for k, a, _, c in tree_list):
+        kind = "young"                                  # big crowns need room; small ones fill in between
+    grow(kind, x, z, g, cell_rng)
+    n_trees[kind] += 1
+    tree_list.append((kind, x, g, z))
+
+
+plant_pass(TREE_CELL, 0, 0.05, 0.85, 0)
 
 # hand-placed trees: spots picked by standing on them in-game
 PLANTED_TREES = [((126, 184), "spire"), ((120, 203), "fir"), ((135, 204), "fir")]
@@ -1131,6 +1242,9 @@ for (x, z), kind in PLANTED_TREES:
     grow(kind, x, z, g, random.Random(seed * 7919 + x * 131 + z))
     n_trees[kind] += 1
     tree_list.append((kind, x, g, z))
+
+# the pines are slim, so a second pass fills the gaps in the groves
+plant_pass(8, 515, 0.0, 0.8, 5.0)
 
 
 # ------------------------------------------------------------- rocks + foliage
@@ -1204,6 +1318,7 @@ def fallen_log(cx, cz, g, rng):
     n = rng.randint(4, 7)
     cells = [(cx + k, cz) if ax else (cx, cz + k) for k in range(n)]
     if any(not (0 <= x < W and 0 <= z < D) or height[z * W + x] != g
+           or path_dist.get(z * W + x, 99) < 3.0
            or vat(x, g + 1, z) not in SCATTER_FREE for x, z in cells):
         return False
     for k, (x, z) in enumerate(cells):
@@ -2093,7 +2208,7 @@ for lid in LEAVES:
         leaf_idx.add(k)
         k = vol.find(bytes([lid]), k + 1)
 STEPS = (1, -1, W, -W, W * YB, -W * YB)                      # x, y, z neighbours in vol
-LOGS = {LOG_Y, LOG_X, LOG_Z}
+LOGS = {LOG_Y, LOG_X, LOG_Z, WOOD}
 seen_l = set()
 n_stray = 0
 for k0 in list(leaf_idx):
