@@ -303,6 +303,154 @@ def paint_inventory():
     return im
 
 
+# ---------- stat items (dq:stat_spell, dq:stat_physical, dq:stat_stamina) ----------
+#
+# Each goes in one of the top three armour slots. It draws its icon in its own
+# slot and the panel card beside it (same offset as dq:panel), with a number
+# field on the card. The field's texture is a marker, not a picture: each
+# texel holds its own position (R = 200 + x, G = 240 + y) and the stat
+# (B = 160 + stat). The pack's core/item shader spots those texels and writes
+# the item's number there in the Minecraft font; the number is the item's
+# potion colour (0xRRGGBB), passed in as the face's tint.
+
+STATS = [  # name, stat index, icon colours light -> dark
+    ("spell", 0, [(226, 190, 255), (182, 120, 250), (128, 70, 200), (70, 30, 120)]),
+    ("physical", 1, [(255, 196, 186), (240, 92, 80), (178, 40, 36), (96, 16, 16)]),
+    ("stamina", 2, [(214, 255, 196), (110, 222, 96), (52, 150, 50), (22, 78, 26)]),
+]
+FIELD_W, FIELD_H = 36, 8      # 6 digits of 6 px, 7 px glyphs + 1 px shadow
+FIELD_X, FIELD_Y = 6, 4       # where the field sits on the 72 x 16 card
+DQ = ROOT / "resourcepack/assets/dq"
+
+
+def icon_cells(name):
+    """Pixels of each icon's shape: {(x, y): shade 1..3}."""
+    cells = {}
+    if name == "spell":
+        # four-point star (an astroid), lit in the middle, with a small sparkle
+        for y in range(16):
+            for x in range(16):
+                dx, dy = abs(x - 7), abs(y - 8)
+                if dx ** 0.5 + dy ** 0.5 <= 6.2 ** 0.5:
+                    d = max(dx, dy)
+                    cells[(x, y)] = 1 if d <= 1 else 2 if d <= 3 else 3
+        for (x, y) in ((13, 1), (12, 2), (13, 2), (14, 2), (13, 3)):
+            cells[(x, y)] = 1 if (x, y) == (13, 2) else 2
+    elif name == "physical":
+        # sword pointing up-right: blade, cross guard, grip, pommel
+        for t in range(9):
+            cells[(6 + t, 9 - t)] = 1
+            cells[(7 + t, 9 - t)] = 2
+        cells[(14, 1)] = 1
+        for i in range(5):
+            cells[(3 + i, 7 + i)] = 3
+        for i in range(3):
+            cells[(4 - i, 11 + i)] = 2
+        cells[(1, 14)] = 3
+        cells[(2, 14)] = 3
+        cells[(1, 13)] = 3
+    else:
+        # lightning bolt
+        for r in range(8):            # upper stroke, leaning right
+            for x in range(9 - r, 13 - r):
+                cells[(x, 1 + r)] = 1 if x == 9 - r else 2
+        for x in range(4, 12):        # middle bar
+            cells[(x, 8)] = 2
+        for r in range(6):            # lower stroke
+            for x in range(10 - r - 3, 10 - r):
+                cells[(x, 9 + r)] = 2 if x < 9 - r else 3
+        cells[(3, 15)] = 3
+    return cells
+
+
+def paint_stat_icon(name, colours):
+    cells = icon_cells(name)
+    im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for (x, y), shade in cells.items():
+        im.putpixel((x, y), colours[shade - 1] + (255,))
+    # dark outline round the shape, so it reads on the paper
+    for y in range(16):
+        for x in range(16):
+            if (x, y) in cells:
+                continue
+            if any((x + dx, y + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                im.putpixel((x, y), colours[3] + (255,))
+    return im
+
+
+def paint_field(stat):
+    im = Image.new("RGBA", (FIELD_W, FIELD_H))
+    for y in range(FIELD_H):
+        for x in range(FIELD_W):
+            im.putpixel((x, y), (200 + x, 240 + y, 160 + stat, 255))
+    return im
+
+
+def stat_model(name):
+    """The card (as dq:item/panel), the icon in the slot and the number field."""
+    fx0 = 8.25 + FIELD_X / 4
+    fy1 = 10 - FIELD_Y / 4
+    return {
+        "textures": {"panel": "dq:item/panel", "icon": f"dq:item/stat_{name}",
+                     "field": f"dq:item/stat_{name}_field", "particle": f"dq:item/stat_{name}"},
+        "gui_light": "front",
+        "elements": [
+            {"from": [8.25, 6, 7.9], "to": [26.25, 10, 8.1],
+             "faces": {"south": {"uv": [0, 0, 16, 16], "texture": "#panel"},
+                       "north": {"uv": [16, 0, 0, 16], "texture": "#panel"}}},
+            {"from": [fx0, fy1 - FIELD_H / 4, 8.15], "to": [fx0 + FIELD_W / 4, fy1, 8.15], "shade": False,
+             "faces": {"south": {"uv": [0, 0, 16, 16], "texture": "#field", "tintindex": 0}}},
+            # in the item's own slot: model x -14..-10, y 6..10 (see dq:item/panel)
+            {"from": [-14, 6, 8], "to": [-10, 10, 8],
+             "faces": {"south": {"uv": [0, 0, 16, 16], "texture": "#icon"}}},
+        ],
+        "display": {"gui": {"translation": [80, 0, 0], "scale": [4, 4, 1]},
+                    "head": {"scale": [0, 0, 0]}},
+    }
+
+
+def write_stats():
+    import json
+    (DQ / "textures/item").mkdir(parents=True, exist_ok=True)
+    (DQ / "models/item").mkdir(parents=True, exist_ok=True)
+    (DQ / "items").mkdir(parents=True, exist_ok=True)
+    for name, stat, colours in STATS:
+        paint_stat_icon(name, colours).save(DQ / f"textures/item/stat_{name}.png")
+        paint_field(stat).save(DQ / f"textures/item/stat_{name}_field.png")
+        (DQ / f"models/item/stat_{name}.json").write_text(json.dumps(stat_model(name), indent=2) + "\n")
+        item = {"model": {"type": "minecraft:model", "model": f"dq:item/stat_{name}",
+                          "tints": [{"type": "minecraft:potion", "default": 0}]},
+                "oversized_in_gui": True}
+        (DQ / f"items/stat_{name}.json").write_text(json.dumps(item, indent=2) + "\n")
+
+
+DIGITS = [14,17,25,21,19,17,14, 4,6,4,4,4,4,31, 14,17,16,12,2,17,31, 14,17,16,12,16,17,14,
+          24,20,18,17,31,16,16, 31,1,15,16,16,17,14, 12,2,1,15,17,17,14, 31,17,16,8,4,4,4,
+          14,17,17,14,17,17,14, 14,17,17,30,16,8,6]
+SHADER_COLOURS = [(0.73, 0.45, 1.0), (1.0, 0.36, 0.33), (0.40, 0.93, 0.36)]
+
+
+def shade_field(field, n):
+    """What core/item.fsh draws for a number field showing n (for previews)."""
+    out = Image.new("RGBA", field.size, (0, 0, 0, 0))
+    s = str(n)
+    def on(d, col, row):
+        return 0 <= col <= 4 and 0 <= row <= 6 and DIGITS[d * 7 + row] >> col & 1
+    for y in range(field.height):
+        for x in range(field.width):
+            r, g, b, a = field.getpixel((x, y))
+            cell, col, row = (r - 200) // 6, (r - 200) % 6, g - 240
+            if cell >= len(s):
+                continue
+            d = int(s[cell])
+            tint = SHADER_COLOURS[b - 160]
+            if on(d, col, row):
+                out.putpixel((x, y), tuple(round(c * 255) for c in tint) + (255,))
+            elif on(d, col - 1, row - 1):
+                out.putpixel((x, y), tuple(round(c * 64) for c in tint) + (255,))
+    return out
+
+
 # ---------- preview: chests of 1-6 rows as the game would cut them ----------
 
 def mc_text(canvas, font, widths, s, x, y, color=(64, 64, 64)):
@@ -376,11 +524,14 @@ def preview_inventory(tex, out_dir, assets):
     c = Image.new("RGBA", (176 + pad + 8, 166 + 16), (54, 60, 70, 255))
     ox, oy = pad, 8
     c.alpha_composite(tex.crop((0, 0, 176, 166)), (ox, oy))
-    for i, (x, y) in enumerate(((8, 8), (8, 62))):
+    for i, (x, y) in enumerate(((8, 62),)):
         c.alpha_composite(items[i % len(items)], (ox + x, oy + y))
     for col in range(0, 9, 3):
         c.alpha_composite(items[(col + 4) % len(items)], (ox + 8 + col * 18, oy + 84))
-    c.alpha_composite(paint_panel(), (ox + 97, oy + 26))   # panel item in the 2nd armour slot
+    for i, ((name, stat, colours), n) in enumerate(zip(STATS, (42, 1250, 980))):   # stat items
+        c.alpha_composite(paint_stat_icon(name, colours), (ox + 8, oy + 8 + 18 * i))
+        c.alpha_composite(paint_panel(), (ox + 97, oy + 8 + 18 * i))
+        c.alpha_composite(shade_field(paint_field(stat), n), (ox + 97 + FIELD_X, oy + 8 + 18 * i + FIELD_Y))
     for col in range(9):
         c.alpha_composite(items[col % len(items)], (ox + 8 + col * 18, oy + 142))
     # stand-in for the player model, where the game draws it (front view, default skin)
@@ -408,6 +559,7 @@ def main():
     blank_extras()
     PANEL_OUT.parent.mkdir(parents=True, exist_ok=True)
     paint_panel().save(PANEL_OUT)
+    write_stats()
     print("wrote", OUT.relative_to(ROOT), "and", INV_OUT.relative_to(ROOT))
     if a.preview:
         preview(tex, a.preview, a.assets)

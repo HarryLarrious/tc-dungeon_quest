@@ -1,0 +1,112 @@
+{
+  "textures": {
+    "panel": "dq:item/panel",
+    "icon": "dq:item/stat_stamina",
+    "field": "dq:item/stat_stamina_field",
+    "particle": "dq:item/stat_stamina"
+  },
+  "gui_light": "front",
+  "elements": [
+    {
+      "from": [
+        8.25,
+        6,
+        7.9
+      ],
+      "to": [
+        26.25,
+        10,
+        8.1
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#panel"
+        },
+        "north": {
+          "uv": [
+            16,
+            0,
+            0,
+            16
+          ],
+          "texture": "#panel"
+        }
+      }
+    },
+    {
+      "from": [
+        9.75,
+        7.0,
+        8.15
+      ],
+      "to": [
+        18.75,
+        9.0,
+        8.15
+      ],
+      "shade": false,
+      "faces": {
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#field",
+          "tintindex": 0
+        }
+      }
+    },
+    {
+      "from": [
+        -14,
+        6,
+        8
+      ],
+      "to": [
+        -10,
+        10,
+        8
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#icon"
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "translation": [
+        80,
+        0,
+        0
+      ],
+      "scale": [
+        4,
+        4,
+        1
+      ]
+    },
+    "head": {
+      "scale": [
+        0,
+        0,
+        0
+      ]
+    }
+  }
+}

@@ -1,0 +1,43 @@
+// Stat items: the top three armour slots each hold one, and its panel shows
+// the stat's value in the Minecraft font.
+//
+//   slot 1  spell power     purple  dq:stat_spell
+//   slot 2  physical power  red     dq:stat_physical
+//   slot 3  stamina         green   dq:stat_stamina
+//
+// The value travels in the item's potion colour (0xRRGGBB = the number, so
+// 0 .. 16777215; the panel shows up to 6 digits). The pack's core/item shader
+// reads the colour back and draws the digits; see tools/gui_scroll.py.
+//
+//   @stats <spell> <physical> <stamina>   put the three stat items on yourself
+
+/** Stat item `stat` (1 spell power, 2 physical power, 3 stamina) showing `value`. */
+function statItem(stat: num, value: num): item {
+    line models = ["dq:stat_spell", "dq:stat_physical", "dq:stat_stamina"];
+    line names = [s"<light_purple>Spell Power</light_purple>", s"<red>Physical Power</red>", s"<green>Stamina</green>"];
+    line v = num.clamp(num.floor(value), 0, 999999);
+    line hex: str = var.setToRGBColor(num.floor(v / 65536), num.floor(v / 256) % 256, v % 256);
+    line it: item = item("potion").setModel(models[stat] as str).setName(names[stat] as txt);
+    return it.setColor(hex);
+}
+
+/** Put the three stat items in the player's helmet, chestplate and leggings slots. */
+function showStats(spell: num, physical: num, stamina: num) {
+    default.setArmorItems(statItem(1, spell), statItem(2, physical), statItem(3, stamina), item("air"));
+}
+
+/** Body of @stats <spell> <physical> <stamina>. */
+function statsCommand() {
+    line args: list = event.commandArguments;
+    line vals: list[num] = [0, 0, 0];
+    // the last three arguments are the values (the list may start with the command word)
+    line first = args.len() - 2;
+    repeat (line i to 3) {
+        line k = first + i - 1;
+        if (k >= 1) {
+            vals[i] = num.parse(args[k] as str);
+        }
+    }
+    showStats(vals[1], vals[2], vals[3]);
+    default.sendMessage(s"<gray>stats: %var(vals)</gray>");
+}
