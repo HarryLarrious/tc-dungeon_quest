@@ -1,0 +1,21 @@
+{
+  "textures": {
+    "panel": "dq:item/panel",
+    "particle": "dq:item/panel"
+  },
+  "gui_light": "front",
+  "elements": [
+    {
+      "from": [8.25, 6, 7.9],
+      "to": [26.25, 10, 8.1],
+      "faces": {
+        "south": { "uv": [0, 0, 16, 16], "texture": "#panel" },
+        "north": { "uv": [16, 0, 0, 16], "texture": "#panel" }
+      }
+    }
+  ],
+  "display": {
+    "gui": { "translation": [80, 0, 0], "scale": [4, 4, 1] },
+    "head": { "scale": [0, 0, 0] }
+  }
+}

@@ -1,0 +1,38 @@
+// Panel item: an item with the pack's dq:panel model. In an armour slot it
+// draws a 72 x 16 card in the blank area of the inventory, on that slot's row
+// (the model's GUI offset is fixed, so the card follows the slot).
+//
+//   @panel        give yourself the panel item
+//   @panel 1-4    put it in armour slot 1 (helmet) .. 4 (boots)
+//
+// The item isn't equippable, so the game won't let it be dragged into the
+// chest, legs or boots slots by hand; plot code puts it there.
+
+/** The panel item. */
+function panelItem(): item {
+    return item("paper").setModel("dq:panel");
+}
+
+/** Body of @panel [1-4]. */
+function panelCommand() {
+    line args: list = event.commandArguments;
+    // compare as text: the arguments may hold the command word itself
+    line last: str = "";
+    if (args.len() > 0) {
+        last = args[args.len()] as str;
+    }
+    line n: num = ["1", "2", "3", "4"].find(last);
+    line p = panelItem();
+    line air = item("air");
+    if (n == 1) {
+        default.setArmorItems(p, air, air, air);
+    } else if (n == 2) {
+        default.setArmorItems(air, p, air, air);
+    } else if (n == 3) {
+        default.setArmorItems(air, air, p, air);
+    } else if (n == 4) {
+        default.setArmorItems(air, air, air, p);
+    } else {
+        default.giveItems(p);
+    }
+}

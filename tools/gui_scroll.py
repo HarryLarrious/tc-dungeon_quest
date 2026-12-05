@@ -256,6 +256,29 @@ def blank_extras():
     lang.write_text(json.dumps({"container.crafting": ""}, indent=2) + "\n")
 
 
+# ---------- panel item (dq:panel) ----------
+#
+# A 72 x 16 card that an item in an armour slot draws in the blank area to the
+# right of the player model (dq:item/panel model: scale 4, translation 80, so
+# an item at panel x 8 draws at x 97-168, on its own slot's row). Darker than
+# the page with an ink outline, so it reads as something placed on the page.
+
+PANEL_OUT = ROOT / "resourcepack/assets/dq/textures/item/panel.png"
+
+
+def paint_panel():
+    im = Image.new("RGBA", (72, 16), (0, 0, 0, 0))
+    for y in range(16):
+        for x in range(72):
+            edge = x in (0, 71) or y in (0, 15)
+            put(im, x, y, INK2 if edge else P2)
+    for x in range(1, 71):
+        put(im, x, 1, P1)              # lit top inside the outline: it sits on the page
+    for (x, y) in ((0, 0), (71, 0), (0, 15), (71, 15)):
+        put(im, x, y, (0, 0, 0, 0))    # rounded corners
+    return im
+
+
 def paint_inventory():
     im = blank()
     side = [INK2, P4, P3]
@@ -350,10 +373,11 @@ def preview_inventory(tex, out_dir, assets):
     c = Image.new("RGBA", (176 + pad + 8, 166 + 16), (54, 60, 70, 255))
     ox, oy = pad, 8
     c.alpha_composite(tex.crop((0, 0, 176, 166)), (ox, oy))
-    for i, (x, y) in enumerate(((8, 8), (8, 44))):
+    for i, (x, y) in enumerate(((8, 8), (8, 62))):
         c.alpha_composite(items[i % len(items)], (ox + x, oy + y))
     for col in range(0, 9, 3):
         c.alpha_composite(items[(col + 4) % len(items)], (ox + 8 + col * 18, oy + 84))
+    c.alpha_composite(paint_panel(), (ox + 97, oy + 26))   # panel item in the 2nd armour slot
     for col in range(9):
         c.alpha_composite(items[col % len(items)], (ox + 8 + col * 18, oy + 142))
     # stand-in for the player model, where the game draws it (front view, default skin)
@@ -379,6 +403,8 @@ def main():
     inv = paint_inventory()
     inv.save(INV_OUT)
     blank_extras()
+    PANEL_OUT.parent.mkdir(parents=True, exist_ok=True)
+    paint_panel().save(PANEL_OUT)
     print("wrote", OUT.relative_to(ROOT), "and", INV_OUT.relative_to(ROOT))
     if a.preview:
         preview(tex, a.preview, a.assets)

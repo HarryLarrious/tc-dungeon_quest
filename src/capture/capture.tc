@@ -118,6 +118,8 @@ playerevent command {
         line m = game.getBlockMaterial(probe);
         line got = game.getAllBlockData(probe, hideDefault="False");
         default.sendMessage(s"<yellow>buildOne -></yellow> %var(m) %var(got) <gray>(want tuff_brick_stairs facing=south)</gray>");
+    } else if (event.commandEquals("panel", checkMode="Check beginning")) {
+        panelCommand();
     } else if (event.commandEquals("model", checkMode="Check beginning")) {
         rigCommand();
     } else if (event.commandEquals("buildmap")) {
