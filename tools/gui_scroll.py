@@ -197,18 +197,19 @@ def paint():
 
 # ---------- survival inventory (inventory.png, 176 x 166) ----------
 #
-# Slot frames are fixed by the game, so the ledger is a set of ruled boxes,
-# one per group: armour (7,7 1x4), off hand (76,61), crafting (97,17 2x2),
-# result (153,27), inventory (7,83 9x3) and the hotbar on the bottom roll.
+# Kept plain on purpose: only the armour column, the inventory and the hotbar
+# are ruled. The crafting grid, its result and the off hand are left as plain
+# paper (their slots still work, they are just not drawn), and the pack blanks
+# the things the game draws there itself: the armour/shield slot icons, the
+# recipe book button and the "Crafting" title (see blank_extras()).
 # The armour slots start at y 7, so the top roll here is a small one (rows
-# 0-5); the bottom roll matches the chest's and carries the hotbar.
-# The player model is moved off the sheet by the pack's position_tex_color
-# shader (see MODEL_DX/DY), so the space it used is plain paper.
+# 0-5); the bottom roll matches the chest's and carries the hotbar. The player
+# model stays where the game puts it (x 26-75, y 8-78), on the paper.
 
 INV_OUT = ROOT / "resourcepack/assets/minecraft/textures/gui/container/inventory.png"
 INV_TOP_ROLL = [INK, P0, P1, P2, P3, INK]
 INV_BOT_Y = 137                 # bottom roll rows 137-165, hotbar items at y 142
-MODEL_DX, MODEL_DY = -80, 40    # keep in step with position_tex_color.vsh
+PACK = ROOT / "resourcepack/assets/minecraft"
 
 
 def box(im, fx, fy, cols, rows, close_bottom=True):
@@ -239,12 +240,20 @@ def box(im, fx, fy, cols, rows, close_bottom=True):
             put(im, x, y1, INK)
 
 
-def arrow(im):
-    """Quill arrow from the crafting grid to its result: shows which way it goes."""
-    for x in range(136, 149):
-        put(im, x, 35, INK2 if x > 137 else INK)
-    for k, (dx, dy) in enumerate(((0, 0), (-1, -1), (-1, 1), (-2, -2), (-2, 2))):
-        put(im, 149 + dx, 35 + dy, INK)
+def blank_extras():
+    """Transparent stand-ins for game-drawn bits the inventory doesn't show,
+    and an empty title for the inventory's crafting grid."""
+    import json
+    for name, size in (("container/slot/helmet", (16, 16)), ("container/slot/chestplate", (16, 16)),
+                       ("container/slot/leggings", (16, 16)), ("container/slot/boots", (16, 16)),
+                       ("container/slot/shield", (16, 16)), ("recipe_book/button", (20, 18)),
+                       ("recipe_book/button_highlighted", (20, 18))):
+        out = PACK / f"textures/gui/sprites/{name}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", size, (0, 0, 0, 0)).save(out)
+    lang = PACK / "lang/en_us.json"
+    lang.parent.mkdir(parents=True, exist_ok=True)
+    lang.write_text(json.dumps({"container.crafting": ""}, indent=2) + "\n")
 
 
 def paint_inventory():
@@ -257,11 +266,7 @@ def paint_inventory():
     for x in range(SHEET_L + 1, SHEET_R):
         put(im, x, 6, P3)                                  # crease under the top roll
     box(im, 7, 7, 1, 4)                                    # armour
-    box(im, 76, 61, 1, 1)                                  # off hand
-    box(im, 97, 17, 2, 2)                                  # crafting
-    box(im, 153, 27, 1, 1)                                 # result
     box(im, 7, 83, 9, 3, close_bottom=False)               # inventory: the roll closes it
-    arrow(im)
     roll(im, 0, INV_TOP_ROLL)
     roll(im, INV_BOT_Y, BOT_ROLL, 4.0)
     for y in (INV_BOT_Y + 4, INV_BOT_Y + 22):              # hotbar, ruled on the roll
@@ -341,25 +346,24 @@ def preview_inventory(tex, out_dir, assets):
     items = [Image.open(assets / f"textures/item/{n}.png").convert("RGBA") for n in
              ("diamond_sword", "apple", "book", "golden_apple", "iron_pickaxe", "map",
               "potion", "bread", "coal", "emerald")]
-    pad = 100
+    pad = 8
     c = Image.new("RGBA", (176 + pad + 8, 166 + 16), (54, 60, 70, 255))
     ox, oy = pad, 8
     c.alpha_composite(tex.crop((0, 0, 176, 166)), (ox, oy))
-    mc_text(c, font, widths, "Crafting", ox + 97, oy + 6)
-    for i, (x, y) in enumerate(((8, 8), (8, 44), (77, 62), (98, 18), (116, 36), (154, 28))):
+    for i, (x, y) in enumerate(((8, 8), (8, 44))):
         c.alpha_composite(items[i % len(items)], (ox + x, oy + y))
     for col in range(0, 9, 3):
         c.alpha_composite(items[(col + 4) % len(items)], (ox + 8 + col * 18, oy + 84))
     for col in range(9):
         c.alpha_composite(items[col % len(items)], (ox + 8 + col * 18, oy + 142))
-    # stand-in for the player model, where the shader puts it (front view, default skin)
+    # stand-in for the player model, where the game draws it (front view, default skin)
     skin = Image.open(assets / "textures/entity/player/wide/steve.png").convert("RGBA")
     fig = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
     for src, dst in (((8, 8, 16, 16), (4, 0)), ((20, 20, 28, 32), (4, 8)), ((44, 20, 48, 32), (0, 8)),
                      ((36, 52, 40, 64), (12, 8)), ((4, 20, 8, 32), (4, 20)), ((20, 52, 24, 64), (8, 20))):
         fig.alpha_composite(skin.crop(src), dst)
     fig = fig.resize((30, 60), Image.NEAREST)
-    bx0, by0 = 26 + MODEL_DX, 8 + MODEL_DY
+    bx0, by0 = 26, 8
     c.alpha_composite(fig, (ox + bx0 + 10, oy + by0 + 6))
     c.resize((c.width * 4, c.height * 4), Image.NEAREST).save(out_dir / "inventory_x4.png")
 
@@ -374,6 +378,7 @@ def main():
     tex.save(OUT)
     inv = paint_inventory()
     inv.save(INV_OUT)
+    blank_extras()
     print("wrote", OUT.relative_to(ROOT), "and", INV_OUT.relative_to(ROOT))
     if a.preview:
         preview(tex, a.preview, a.assets)
