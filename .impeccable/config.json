@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "tools/anim_editor/index.html"
+        ],
+        "createdAt": "2026-12-05T15:31:43.620Z",
+        "reason": "Claude: dense toolbar/inputs in a desktop animation editor tool are intentional (3px x 8px controls, like DCC app UIs)"
+      }
+    ]
+  }
+}

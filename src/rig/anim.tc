@@ -1,0 +1,134 @@
+// Rig animations made with the animation editor (tools/anim_editor.py) and
+// generated into src/generated/animations.tc. Each frame sets the anchor and
+// rotation of the parts that changed; the displays glide between frames with
+// their interpolation, so the game only needs a frame every few ticks.
+//
+// While an animation plays, the walk animation in rigLoop leaves the limbs
+// alone; when it ends (or is stopped) the rig eases back to standing.
+//
+//   @anim <name>   play an animation on your rig
+//   @anim stop     stop it
+//   @anim list     list the animations
+
+declare global "animId %uuid": num;
+declare global "animating %uuid": num;
+
+/** Set part translations and rotations from one frame string, gliding there
+    over `ticks` ticks (see tools/gen_animations.py for the format). With
+    `lookHead` 1 the head keeps its rotation (rigLoop turns it to where the
+    player looks) and only takes the frame's position. */
+function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
+    if (frame == "") {
+        return;
+    }
+    for (line part of frame.split(";")) {
+        line v: list = (part as str).split(",");
+        line k = num.parse(v[1] as str);
+        line marker = k;
+        if (k == 0) {
+            marker = 6;
+        }
+        select entitiesByUUID(rig[k + 1]);
+        selectedEntity.setDisplayInterpolation(ticks, 0);
+        selectedEntity.setDisplayTranslation(num.parse(v[2] as str), num.parse(v[3] as str) - rideHeight() - 1024 * marker, num.parse(v[4] as str));
+        if (k != 0 || lookHead == 0) {
+            selectedEntity.setDisplayRotationFromAxisAngle(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), num.parse(v[8] as str));
+        }
+        select reset;
+    }
+}
+
+/** Every part back to standing over `ticks` ticks (the head only moves back
+    into place; rigLoop turns it to where the player looks). */
+function restRig(rig: list[str], ticks: num) {
+    repeat (line i to 6) {
+        line t = partTranslation(i - 1);
+        select entitiesByUUID(rig[i]);
+        selectedEntity.setDisplayInterpolation(ticks, 0);
+        selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
+        if (i > 1) {
+            selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
+        }
+        select reset;
+    }
+}
+
+/** Play animation `name` on the player's rig (runs in the calling thread
+    until it ends; a looping one runs until another starts or it's stopped). */
+function playAnim(name: str) {
+    line data = animFrames(name);
+    line rig = playerRig();
+    if (data.len() < 2 || rig.len() != 6) {
+        default.sendMessage(s"<red>no animation</red> <gray>%var(name)</gray>");
+        return;
+    }
+    global "animId %uuid" += 1;
+    line id = global "animId %uuid";
+    global "animating %uuid" = 1;
+    line meta: list = (data[1] as str).split(",");
+    line step = num.parse(meta[1] as str);
+    line loop = num.parse(meta[2] as str);
+    line first = 1;
+    line from = 1;
+    repeat {
+        repeat (line f to data.len() - 1) {
+            if (global "animId %uuid" != id) {
+                return;
+            }
+            if (f < from) {
+                continue;           // loops end on their first pose: go on from the second
+            }
+            line ticks = step;
+            if (first == 1) {
+                ticks = 3;          // blend in from whatever pose the rig is in
+                first = 0;
+            }
+            applyAnimFrame(rig, data[f + 1] as str, ticks, 0);
+            wait(step);
+        }
+        if (loop == 0) {
+            break;
+        }
+        from = 2;
+    }
+    if (global "animId %uuid" == id) {
+        global "animating %uuid" = 0;
+        restRig(rig, 4);
+    }
+}
+
+/** Stop the player's animation and ease back to standing. */
+function stopAnim() {
+    global "animId %uuid" += 1;
+    global "animating %uuid" = 0;
+    line rig = playerRig();
+    if (rig.len() == 6) {
+        restRig(rig, 4);
+    }
+}
+
+/** Body of @anim <name> | stop | list. */
+function animCommand() {
+    line args: list = event.commandArguments;
+    line sub: str = "";
+    if (args.len() > 0) {
+        sub = (args[args.len()] as str).setCase(case="lowercase");
+    }
+    if (sub == "stop") {
+        stopAnim();
+        return;
+    }
+    if (sub == "" || sub == "list") {
+        line names = animNames();
+        line joined: str = "";
+        for (line n of names) {
+            if (joined != "") {
+                joined = joined + ", ";
+            }
+            joined = joined + (n as str);
+        }
+        default.sendMessage(s"<aqua>animations:</aqua> <gray>%var(joined)</gray>");
+        return;
+    }
+    playAnim(sub);
+}

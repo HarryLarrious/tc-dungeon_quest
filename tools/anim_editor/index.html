@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rig Animation Editor</title>
+<style>
+  :root {
+    --bg: #17181c; --panel: #1f2126; --panel2: #262930; --line: #33363f;
+    --text: #d9dbe0; --dim: #8b8f99; --accent: #e0a33a; --sel: #4f8cff; --key: #e7e9ee;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.3 system-ui, sans-serif; overflow: hidden; }
+  #app { display: grid; height: 100vh;
+    grid-template-columns: 1fr 260px; grid-template-rows: 40px 1fr 220px;
+    grid-template-areas: "top top" "view side" "time side"; }
+  #top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  #view { grid-area: view; position: relative; min-height: 0; }
+  #view canvas { display: block; }
+  #side { grid-area: side; background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 10px; }
+  #time { grid-area: time; background: var(--panel); border-top: 1px solid var(--line);
+    position: relative; min-height: 0; }
+  #time canvas { display: block; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
+  button { cursor: pointer; }
+  button:hover { border-color: #4a4e59; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  input[type=number] { width: 64px; }
+  input[type=checkbox] { accent-color: var(--accent); }
+  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+  .grow { flex: 1; }
+  #clock { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 120px; }
+  h3 { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+  h3:first-child { margin-top: 0; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+  .row label { width: 18px; color: var(--dim); }
+  .row .wide { flex: 1; }
+  .xyz input { width: 100%; }
+  #partName { font-weight: 600; font-size: 14px; }
+  #hint { position: absolute; left: 10px; bottom: 8px; color: var(--dim); font-size: 12px;
+    pointer-events: none; }
+  #toast { position: absolute; right: 12px; top: 10px; background: var(--panel2); border: 1px solid var(--line);
+    padding: 6px 10px; border-radius: 4px; white-space: pre-wrap; max-width: 420px; display: none; }
+  .muted { color: var(--dim); font-size: 12px; }
+  .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <select id="animList" title="Open a saved animation"></select>
+    <button id="btnNew">New</button>
+    <input id="animName" placeholder="name" style="width:120px" title="a-z, 0-9, _">
+    <button id="btnSave" title="Save (Ctrl+S)">Save</button>
+    <button id="btnSend" title="Place the plot code and switch to play mode">Send to plot</button>
+    <div class="sep"></div>
+    <button id="btnPlay" title="Play / pause (Space)">▶</button>
+    <button id="btnStop" title="Back to the start (Home)">■</button>
+    <span id="clock"></span>
+    <div class="sep"></div>
+    <span class="muted">Length</span><input id="length" type="number" min="1" max="2000" title="ticks (20 per second)">
+    <label class="muted"><input id="loop" type="checkbox"> Loop</label>
+    <span class="muted">Step</span>
+    <select id="step" title="Ticks between frames sent to the game">
+      <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+    </select>
+    <div class="grow"></div>
+    <label class="btn"><input id="skinFile" type="file" accept="image/png" hidden><span class="muted" style="cursor:pointer;border:1px solid var(--line);padding:3px 8px;border-radius:4px;">Load skin…</span></label>
+  </div>
+  <div id="view">
+    <div id="hint">Click a part · R rotate · T move · Space play · ←/→ tick · Del delete key · Ctrl+C/V copy keys · Ctrl+Z/Y undo</div>
+    <div id="toast"></div>
+  </div>
+  <div id="side">
+    <h3>Part</h3>
+    <div id="partName">—</div>
+    <div class="row">
+      <button id="modeRot" class="on" title="R">Rotate</button>
+      <button id="modeMove" title="T">Move</button>
+      <button id="space" title="Gizmo space">Local</button>
+    </div>
+    <h3>Rotation (°)</h3>
+    <div class="row xyz"><label>X</label><input id="rx" type="number" step="1"></div>
+    <div class="row xyz"><label>Y</label><input id="ry" type="number" step="1"></div>
+    <div class="row xyz"><label>Z</label><input id="rz" type="number" step="1"></div>
+    <h3>Position (blocks)</h3>
+    <div class="row xyz"><label>X</label><input id="px" type="number" step="0.0625"></div>
+    <div class="row xyz"><label>Y</label><input id="py" type="number" step="0.0625"></div>
+    <div class="row xyz"><label>Z</label><input id="pz" type="number" step="0.0625"></div>
+    <h3>Keyframe at playhead</h3>
+    <div class="keys">
+      <button id="btnKey">Add key</button>
+      <button id="btnDelKey">Delete key</button>
+      <button id="btnKeyAll" title="Key every part at the playhead">Key all parts</button>
+      <button id="btnReset" title="Reset this part to its rest pose (keyed)">Reset part</button>
+    </div>
+    <h3>Easing (to the next key)</h3>
+    <div class="row"><select id="ease" class="wide"></select></div>
+    <div class="row"><select id="dir" class="wide">
+      <option>In</option><option>Out</option><option>InOut</option></select></div>
+    <p class="muted">Editing a part with the gizmo or the fields keys it at the playhead.
+      Selected keys in the timeline get the easing you pick here.</p>
+    <h3>Animation</h3>
+    <div class="row"><button id="btnDelete" class="wide">Delete animation…</button></div>
+    <p class="muted">In game: <code>@anim &lt;name&gt;</code>, <code>@anim stop</code>, <code>@anim list</code>.</p>
+  </div>
+  <div id="time"></div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+
+// ---------------------------------------------------------------- rig ----
+// Rig frame = the game's: feet at the origin, face towards -z, right side +x,
+// y up, 1 unit = 1 block. Joints follow R6: the torso (root joint at its
+// centre) carries the head (neck), arms (shoulders) and legs (hips).
+const PARTS = [
+  { id: "head",     name: "Head",      idx: 0 },
+  { id: "torso",    name: "Torso",     idx: 1 },
+  { id: "rightArm", name: "Right Arm", idx: 2 },
+  { id: "leftArm",  name: "Left Arm",  idx: 3 },
+  { id: "rightLeg", name: "Right Leg", idx: 4 },
+  { id: "leftLeg",  name: "Left Leg",  idx: 5 },
+];
+const TORSO_C = new THREE.Vector3(0, 1.125, 0);
+// joint rest position (relative to the torso joint for children), box size
+// and centre inside the joint, skin offsets (inner layer, outer layer)
+const DEF = {
+  torso:    { rest: [0, 1.125, 0],     size: [8, 12, 4], centre: [0, 0, 0],      skin: [16, 16, 16, 32] },
+  head:     { rest: [0, 0.375, 0],     size: [8, 8, 8],  centre: [0, 0.25, 0],   skin: [0, 0, 32, 0] },
+  rightArm: { rest: [0.375, 0.375, 0], size: [4, 12, 4], centre: [0, -0.375, 0], skin: [40, 16, 40, 32] },
+  leftArm:  { rest: [-0.375, 0.375, 0],size: [4, 12, 4], centre: [0, -0.375, 0], skin: [32, 48, 48, 48] },
+  rightLeg: { rest: [0.125, -0.375, 0],size: [4, 12, 4], centre: [0, -0.375, 0], skin: [0, 16, 0, 32] },
+  leftLeg:  { rest: [-0.125, -0.375, 0],size:[4, 12, 4], centre: [0, -0.375, 0], skin: [16, 48, 0, 48] },
+};
+
+const view = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1d22);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+camera.position.set(-2.6, 2.0, -4.2);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(0, 1.0, 0);
+orbit.update();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-3, 6, -4);
+scene.add(sun);
+const grid = new THREE.GridHelper(8, 8, 0x3a3e48, 0x2a2d34);
+scene.add(grid);
+const fineGrid = new THREE.GridHelper(2, 32, 0x30333b, 0x262930);
+fineGrid.position.y = 0.001;
+scene.add(fineGrid);
+// a little arrow on the ground showing the front (-z)
+{
+  const s = new THREE.Shape();
+  s.moveTo(0, -0.9); s.lineTo(0.12, -0.7); s.lineTo(-0.12, -0.7); s.closePath();
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({ color: 0x555a66, side: THREE.DoubleSide }));
+  m.rotation.x = Math.PI / 2; m.position.y = 0.002;
+  scene.add(m);
+}
+
+const skinCanvas = document.createElement("canvas");
+skinCanvas.width = skinCanvas.height = 64;
+const skinTex = new THREE.CanvasTexture(skinCanvas);
+skinTex.magFilter = THREE.NearestFilter;
+skinTex.minFilter = THREE.NearestFilter;
+skinTex.colorSpace = THREE.SRGBColorSpace;
+
+function defaultSkin() {
+  // a plain placeholder skin: each part its own colour, a face on the front
+  const g = skinCanvas.getContext("2d");
+  g.clearRect(0, 0, 64, 64);
+  const box = (u, v, w, h, d, col) => {
+    g.fillStyle = col;
+    g.fillRect(u + d, v, w * 2, d);             // top, bottom
+    g.fillRect(u, v + d, 2 * d + 2 * w, h);     // sides
+  };
+  box(0, 0, 8, 8, 8, "#c99a74");      // head
+  g.fillStyle = "#2b2b33"; g.fillRect(10, 11, 1, 1); g.fillRect(13, 11, 1, 1);   // eyes
+  g.fillStyle = "#8a5a44"; g.fillRect(10, 14, 4, 1);                              // mouth
+  g.fillStyle = "#5b3a26"; g.fillRect(8, 0, 8, 8); g.fillRect(8, 8, 8, 2);        // hair
+  g.fillRect(0, 8, 8, 2); g.fillRect(16, 8, 16, 2);
+  box(16, 16, 8, 12, 4, "#3f7fae");   // torso
+  box(40, 16, 4, 12, 4, "#5a9bc9");   // right arm
+  box(32, 48, 4, 12, 4, "#4d8bb7");   // left arm
+  box(0, 16, 4, 12, 4, "#3b4a6b");    // right leg
+  box(16, 48, 4, 12, 4, "#33415f");   // left leg
+  skinTex.needsUpdate = true;
+}
+
+function loadSkin(url) {
+  const img = new Image();
+  img.onload = () => {
+    const g = skinCanvas.getContext("2d");
+    g.clearRect(0, 0, 64, 64);
+    g.drawImage(img, 0, 0);
+    if (img.height === 32) {          // old 64x32 skins: mirror the right limbs
+      g.save(); g.scale(-1, 1);
+      g.drawImage(img, 0, 16, 16, 16, -32, 48, 16, 16);
+      g.drawImage(img, 40, 16, 16, 16, -48, 48, 16, 16);
+      g.restore();
+    }
+    skinTex.needsUpdate = true;
+  };
+  img.onerror = defaultSkin;
+  img.src = url;
+}
+
+/** Box geometry with Minecraft skin uvs: (u, v) is the part's texture origin. */
+function skinBox(w, h, d, u, v, inflate) {
+  const px = 1 / 16;
+  const geo = new THREE.BoxGeometry((w + inflate * 2) * px, (h + inflate * 2) * px, (d + inflate * 2) * px);
+  const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+  const W = (w + inflate * 2) * px, H = (h + inflate * 2) * px, D = (d + inflate * 2) * px;
+  for (let i = 0; i < pos.count; i++) {
+    const a = pos.getX(i) / W + 0.5, b = pos.getY(i) / H + 0.5, c = pos.getZ(i) / D + 0.5;
+    const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
+    let ru, rv, rw, rh, s, t;
+    if (nz < -0.5) { ru = u + d; rv = v + d; rw = w; rh = h; s = 1 - a; t = 1 - b; }          // front (-z)
+    else if (nz > 0.5) { ru = u + 2 * d + w; rv = v + d; rw = w; rh = h; s = a; t = 1 - b; }   // back
+    else if (nx > 0.5) { ru = u; rv = v + d; rw = d; rh = h; s = 1 - c; t = 1 - b; }           // right side (+x)
+    else if (nx < -0.5) { ru = u + d + w; rv = v + d; rw = d; rh = h; s = c; t = 1 - b; }      // left side
+    else if (ny > 0.5) { ru = u + d; rv = v; rw = w; rh = d; s = 1 - a; t = 1 - c; }           // top
+    else { ru = u + d + w; rv = v; rw = w; rh = d; s = 1 - a; t = c; }                          // bottom
+    uv.setXY(i, (ru + s * rw) / 64, 1 - (rv + t * rh) / 64);
+  }
+  return geo;
+}
+
+const innerMat = new THREE.MeshLambertMaterial({ map: skinTex, alphaTest: 0.5 });
+const outerMat = new THREE.MeshLambertMaterial({ map: skinTex, alphaTest: 0.5, side: THREE.DoubleSide });
+const selMat = new THREE.MeshBasicMaterial({ color: 0x4f8cff, wireframe: true, transparent: true, opacity: 0.5 });
+
+const rig = new THREE.Group();
+scene.add(rig);
+const joints = {}, meshes = [];
+for (const p of PARTS) {
+  const def = DEF[p.id];
+  const j = new THREE.Group();
+  j.userData.part = p.id;
+  const [w, h, d] = def.size;
+  const inner = new THREE.Mesh(skinBox(w, h, d, def.skin[0], def.skin[1], 0), innerMat);
+  const outer = new THREE.Mesh(skinBox(w, h, d, def.skin[2], def.skin[3], p.id === "head" ? 0.5 : 0.25), outerMat);
+  const sel = new THREE.Mesh(skinBox(w, h, d, 0, 0, 0.6), selMat);
+  sel.visible = false;
+  for (const m of [inner, outer, sel]) {
+    m.position.fromArray(def.centre);
+    m.userData.part = p.id;
+    j.add(m);
+  }
+  meshes.push(inner, outer);
+  j.userData.sel = sel;
+  joints[p.id] = j;
+}
+rig.add(joints.torso);
+for (const id of ["head", "rightArm", "leftArm", "rightLeg", "leftLeg"]) joints.torso.add(joints[id]);
+
+// ------------------------------------------------------------- easing ----
+const EASES = ["Linear", "Constant", "Sine", "Quad", "Cubic", "Quart", "Quint", "Expo", "Circ", "Back", "Elastic", "Bounce"];
+function bounceOut(t) {
+  const n = 7.5625, d = 2.75;
+  if (t < 1 / d) return n * t * t;
+  if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
+  if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
+  return n * (t -= 2.625 / d) * t + 0.984375;
+}
+const EASE_IN = {
+  Linear: t => t,
+  Constant: t => (t >= 1 ? 1 : 0),
+  Sine: t => 1 - Math.cos(t * Math.PI / 2),
+  Quad: t => t * t,
+  Cubic: t => t ** 3,
+  Quart: t => t ** 4,
+  Quint: t => t ** 5,
+  Expo: t => (t === 0 ? 0 : 2 ** (10 * t - 10)),
+  Circ: t => 1 - Math.sqrt(1 - t * t),
+  Back: t => 2.70158 * t ** 3 - 1.70158 * t * t,
+  Elastic: t => (t === 0 || t === 1 ? t : -(2 ** (10 * t - 10)) * Math.sin((t * 10 - 10.75) * (2 * Math.PI / 3))),
+  Bounce: t => 1 - bounceOut(1 - t),
+};
+function ease(style, dir, t) {
+  const f = EASE_IN[style] || EASE_IN.Linear;
+  if (style === "Linear" || style === "Constant") return f(t);
+  if (dir === "In") return f(t);
+  if (dir === "Out") return 1 - f(1 - t);
+  return t < 0.5 ? f(t * 2) / 2 : 1 - f((1 - t) * 2) / 2;
+}
+
+// -------------------------------------------------------------- state ----
+// tracks[part] = sorted keys {t, rot:[x,y,z] degrees, pos:[x,y,z] blocks, ease, dir}
+// A key's easing shapes the way to the next key.
+let anim = blankAnim();
+let time = 0, playing = false, selPart = null, selKeys = new Set(), clipboard = null;
+const undoStack = [], redoStack = [];
+
+function blankAnim() {
+  const tracks = {};
+  for (const p of PARTS) tracks[p.id] = [];
+  return { name: "", length: 40, loop: false, step: 2, tracks };
+}
+const keyId = (part, k) => part + "@" + k.t;
+
+function snapshot() { return JSON.stringify(anim); }
+function pushUndo() {
+  undoStack.push(snapshot());
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  anim = JSON.parse(undoStack.pop());
+  selKeys.clear(); refreshAll();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  anim = JSON.parse(redoStack.pop());
+  selKeys.clear(); refreshAll();
+}
+
+/** Rotation and position of `part` at time `t`. */
+function sample(part, t) {
+  const keys = anim.tracks[part];
+  if (!keys.length) return { rot: [0, 0, 0], pos: [0, 0, 0] };
+  if (t <= keys[0].t) return { rot: [...keys[0].rot], pos: [...keys[0].pos] };
+  const last = keys[keys.length - 1];
+  if (t >= last.t) return { rot: [...last.rot], pos: [...last.pos] };
+  let i = 0;
+  while (keys[i + 1].t <= t) i++;
+  const a = keys[i], b = keys[i + 1];
+  const e = ease(a.ease, a.dir, (t - a.t) / (b.t - a.t));
+  const mix = (x, y) => x.map((v, n) => v + (y[n] - v) * e);
+  return { rot: mix(a.rot, b.rot), pos: mix(a.pos, b.pos) };
+}
+
+function keyAt(part, t) { return anim.tracks[part].find(k => k.t === t); }
+
+/** Set (or add) the key of `part` at the playhead. */
+function setKey(part, rot, pos) {
+  const t = Math.round(time);
+  let k = keyAt(part, t);
+  if (!k) {
+    const prev = [...anim.tracks[part]].reverse().find(k => k.t < t);
+    k = { t, rot: [0, 0, 0], pos: [0, 0, 0], ease: prev ? prev.ease : "Linear", dir: prev ? prev.dir : "InOut" };
+    anim.tracks[part].push(k);
+    anim.tracks[part].sort((a, b) => a.t - b.t);
+  }
+  k.rot = rot.map(v => +v.toFixed(3));
+  k.pos = pos.map(v => +v.toFixed(4));
+}
+
+const D2R = Math.PI / 180;
+function applyPose(t) {
+  for (const p of PARTS) {
+    const s = sample(p.id, t);
+    const j = joints[p.id];
+    j.rotation.set(s.rot[0] * D2R, s.rot[1] * D2R, s.rot[2] * D2R, "XYZ");
+    j.position.fromArray(DEF[p.id].rest).add(new THREE.Vector3(...s.pos));
+  }
+  rig.updateMatrixWorld(true);
+}
+
+/** Pose of every part at every `step` ticks, as the game takes it:
+    [anchor x, y, z, axis x, y, z, angle degrees] (see tools/gen_animations.py). */
+function bake() {
+  const step = anim.step, frames = [];
+  const count = Math.ceil(anim.length / step);
+  const q = new THREE.Quaternion(), v = new THREE.Vector3();
+  for (let f = 0; f <= count; f++) {
+    applyPose(Math.min(f * step, anim.length));
+    const frame = [];
+    for (const p of PARTS) {
+      const j = joints[p.id];
+      if (p.id === "torso") v.set(0, 0.375, 0).applyMatrix4(j.matrixWorld);   // display anchor: the neck
+      else j.getWorldPosition(v);
+      j.getWorldQuaternion(q).normalize();
+      if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      const s = Math.sqrt(Math.max(0, 1 - q.w * q.w));
+      const angle = 2 * Math.acos(Math.min(1, q.w)) / D2R;
+      const axis = s < 1e-5 ? [0, 1, 0] : [q.x / s, q.y / s, q.z / s];
+      frame[p.idx] = [v.x, v.y, v.z, ...axis, angle].map(n => +n.toFixed(5));
+    }
+    frames.push(frame);
+  }
+  applyPose(time);
+  return { step, frames };
+}
+
+// ------------------------------------------------------------- gizmo ----
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setMode("rotate");
+gizmo.setSpace("local");
+gizmo.setRotationSnap(null);
+scene.add(gizmo.getHelper());
+let gizmoDragging = false;
+gizmo.addEventListener("dragging-changed", e => {
+  orbit.enabled = !e.value;
+  gizmoDragging = e.value;
+  if (e.value) { pushUndo(); if (playing) togglePlay(); }
+  else refreshAll();
+});
+gizmo.addEventListener("objectChange", () => {
+  if (!selPart) return;
+  const j = joints[selPart];
+  const rot = [j.rotation.x / D2R, j.rotation.y / D2R, j.rotation.z / D2R];
+  const pos = j.position.clone().sub(new THREE.Vector3(...DEF[selPart].rest)).toArray();
+  setKey(selPart, rot, pos);
+  refreshFields();
+  drawTimeline();
+});
+
+function selectPart(id) {
+  if (selPart) joints[selPart].userData.sel.visible = false;
+  selPart = id;
+  if (id) {
+    joints[id].userData.sel.visible = true;
+    gizmo.attach(joints[id]);
+  } else gizmo.detach();
+  refreshFields();
+  drawTimeline();
+}
+
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (!downAt || gizmoDragging || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(meshes, false)[0];
+  if (hit) selectPart(hit.object.userData.part);
+  else if (!gizmo.axis) selectPart(null);
+});
+
+// ------------------------------------------------------------ fields ----
+const $ = id => document.getElementById(id);
+const easeSel = $("ease");
+for (const e of EASES) easeSel.add(new Option(e, e));
+
+function refreshFields() {
+  const on = !!selPart;
+  $("partName").textContent = on ? PARTS.find(p => p.id === selPart).name : "Click a part";
+  for (const id of ["rx", "ry", "rz", "px", "py", "pz", "btnKey", "btnDelKey", "btnReset"]) $(id).disabled = !on;
+  if (!on) { for (const id of ["rx", "ry", "rz", "px", "py", "pz"]) $(id).value = ""; return; }
+  const s = sample(selPart, time);
+  ["rx", "ry", "rz"].forEach((id, i) => { if (document.activeElement !== $(id)) $(id).value = +s.rot[i].toFixed(2); });
+  ["px", "py", "pz"].forEach((id, i) => { if (document.activeElement !== $(id)) $(id).value = +s.pos[i].toFixed(4); });
+  const k = keyAt(selPart, Math.round(time));
+  const ref = [...selKeys].map(findKey).find(Boolean) || k;
+  if (ref) { easeSel.value = ref.ease; $("dir").value = ref.dir; }
+}
+
+function fieldChanged() {
+  if (!selPart) return;
+  pushUndo();
+  const rot = ["rx", "ry", "rz"].map(id => parseFloat($(id).value) || 0);
+  const pos = ["px", "py", "pz"].map(id => parseFloat($(id).value) || 0);
+  setKey(selPart, rot, pos);
+  refreshAll();
+}
+for (const id of ["rx", "ry", "rz", "px", "py", "pz"]) $(id).addEventListener("change", fieldChanged);
+
+function setEasing() {
+  pushUndo();
+  let targets = [...selKeys].map(findKey).filter(Boolean);
+  if (!targets.length && selPart) {
+    const k = keyAt(selPart, Math.round(time));
+    if (k) targets = [k];
+  }
+  for (const k of targets) { k.ease = easeSel.value; k.dir = $("dir").value; }
+  refreshAll();
+}
+easeSel.addEventListener("change", setEasing);
+$("dir").addEventListener("change", setEasing);
+
+$("btnKey").onclick = () => {
+  if (!selPart) return;
+  pushUndo();
+  const s = sample(selPart, time);
+  setKey(selPart, s.rot, s.pos);
+  refreshAll();
+};
+$("btnKeyAll").onclick = () => {
+  pushUndo();
+  for (const p of PARTS) { const s = sample(p.id, time); setKey(p.id, s.rot, s.pos); }
+  refreshAll();
+};
+$("btnDelKey").onclick = () => {
+  if (!selPart) return;
+  pushUndo();
+  anim.tracks[selPart] = anim.tracks[selPart].filter(k => k.t !== Math.round(time));
+  refreshAll();
+};
+$("btnReset").onclick = () => {
+  if (!selPart) return;
+  pushUndo();
+  setKey(selPart, [0, 0, 0], [0, 0, 0]);
+  refreshAll();
+};
+
+function setMode(m) {
+  gizmo.setMode(m);
+  $("modeRot").classList.toggle("on", m === "rotate");
+  $("modeMove").classList.toggle("on", m === "translate");
+}
+$("modeRot").onclick = () => setMode("rotate");
+$("modeMove").onclick = () => setMode("translate");
+$("space").onclick = () => {
+  const local = gizmo.space === "local";
+  gizmo.setSpace(local ? "world" : "local");
+  $("space").textContent = local ? "World" : "Local";
+};
+
+// ---------------------------------------------------------- top bar ----
+function refreshTop() {
+  $("animName").value = anim.name;
+  $("length").value = anim.length;
+  $("loop").checked = anim.loop;
+  $("step").value = anim.step;
+}
+$("length").addEventListener("change", () => {
+  pushUndo();
+  anim.length = Math.max(1, Math.min(2000, Math.round(+$("length").value || 1)));
+  time = Math.min(time, anim.length);
+  refreshAll();
+});
+$("loop").addEventListener("change", () => { pushUndo(); anim.loop = $("loop").checked; });
+$("step").addEventListener("change", () => { pushUndo(); anim.step = +$("step").value; });
+$("animName").addEventListener("change", () => {
+  anim.name = $("animName").value.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 32);
+  $("animName").value = anim.name;
+});
+
+function toast(msg, ms = 3500) {
+  const t = $("toast");
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.style.display = "none"), ms);
+}
+
+async function listAnims(select) {
+  const names = await (await fetch("/api/anims")).json();
+  const sel = $("animList");
+  sel.innerHTML = "";
+  sel.add(new Option(names.length ? "Open…" : "No saved animations", ""));
+  for (const n of names) sel.add(new Option(n, n));
+  sel.value = select && names.includes(select) ? select : "";
+}
+$("animList").addEventListener("change", async () => {
+  const name = $("animList").value;
+  if (!name) return;
+  const data = await (await fetch("/api/anim?name=" + name)).json();
+  const fresh = blankAnim();
+  anim = { ...fresh, ...data, tracks: { ...fresh.tracks, ...data.tracks } };
+  delete anim.baked;
+  undoStack.length = redoStack.length = 0;
+  time = 0; selKeys.clear();
+  refreshAll();
+});
+$("btnNew").onclick = () => {
+  pushUndo();
+  anim = blankAnim(); time = 0; selKeys.clear();
+  $("animList").value = "";
+  refreshAll();
+};
+async function save() {
+  if (!anim.name) { $("animName").focus(); toast("Give the animation a name first."); return; }
+  const body = JSON.stringify({ ...anim, baked: bake() });
+  const r = await fetch("/api/anim", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  const res = await r.json();
+  toast(r.ok ? "Saved " + anim.name + "\n" + res.log : "Save failed: " + (res.error || res.log));
+  listAnims(anim.name);
+}
+$("btnSave").onclick = save;
+$("btnSend").onclick = async () => {
+  toast("Placing plot code…", 60000);
+  const r = await fetch("/api/send", { method: "POST" });
+  const res = await r.json();
+  toast(r.ok ? "Placed. In game: @anim " + (anim.name || "<name>") : "Send failed:\n" + res.log, 8000);
+};
+$("btnDelete").onclick = async () => {
+  if (!anim.name || !confirm("Delete the saved animation \"" + anim.name + "\"?")) return;
+  const r = await fetch("/api/anim?name=" + anim.name, { method: "DELETE" });
+  toast(r.ok ? "Deleted " + anim.name : "Nothing saved under that name");
+  listAnims();
+};
+$("skinFile").addEventListener("change", async () => {
+  const f = $("skinFile").files[0];
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  await fetch("/api/skin", { method: "POST", body: buf });
+  loadSkin(URL.createObjectURL(f));
+});
+
+// ---------------------------------------------------------- timeline ----
+const timeBox = $("time");
+const tl = document.createElement("canvas");
+timeBox.appendChild(tl);
+const tg = tl.getContext("2d");
+const LABEL_W = 110, RULER_H = 26, ROW_H = 30;
+let pxPerTick = 14, scrollX = 0;
+const tickX = t => LABEL_W + (t - scrollX) * pxPerTick;
+const xTick = x => (x - LABEL_W) / pxPerTick + scrollX;
+const rowY = i => RULER_H + i * ROW_H;
+
+function findKey(id) {
+  const [part, t] = id.split("@");
+  return anim.tracks[part] && anim.tracks[part].find(k => k.t === +t);
+}
+
+function drawTimeline() {
+  const w = timeBox.clientWidth, h = timeBox.clientHeight;
+  if (tl.width !== w * devicePixelRatio || tl.height !== h * devicePixelRatio) {
+    tl.width = w * devicePixelRatio; tl.height = h * devicePixelRatio;
+    tl.style.width = w + "px"; tl.style.height = h + "px";
+  }
+  tg.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  tg.fillStyle = "#1f2126"; tg.fillRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  // rows
+  PARTS.forEach((p, i) => {
+    const y = rowY(i);
+    tg.fillStyle = p.id === selPart ? "#2a3245" : (i % 2 ? "#222429" : "#1f2126");
+    tg.fillRect(0, y, w, ROW_H);
+  });
+  // length region
+  const endX = tickX(anim.length);
+  tg.fillStyle = "rgba(0,0,0,0.25)";
+  tg.fillRect(Math.max(LABEL_W, endX), RULER_H, w, h);
+  // grid + ruler
+  tg.fillStyle = "#26282e"; tg.fillRect(LABEL_W, 0, w, RULER_H);
+  const every = pxPerTick >= 10 ? 5 : pxPerTick >= 4 ? 10 : 20;
+  tg.font = "11px system-ui"; tg.textBaseline = "middle";
+  for (let t = Math.floor(scrollX); tickX(t) < w; t++) {
+    const x = Math.round(tickX(t)) + 0.5;
+    if (x < LABEL_W) continue;
+    const major = t % every === 0;
+    tg.strokeStyle = major ? "#3a3d46" : "#2a2c33";
+    if (major || pxPerTick >= 6) {
+      tg.beginPath(); tg.moveTo(x, major ? 6 : 16); tg.lineTo(x, h); tg.stroke();
+    }
+    if (major) {
+      tg.fillStyle = "#8b8f99";
+      tg.fillText(t % 20 === 0 ? (t / 20) + "s" : String(t), x + 3, 12);
+    }
+  }
+  // end marker
+  tg.strokeStyle = "#e0a33a"; tg.setLineDash([4, 3]);
+  tg.beginPath(); tg.moveTo(endX + 0.5, RULER_H); tg.lineTo(endX + 0.5, h); tg.stroke();
+  tg.setLineDash([]);
+  // keys
+  PARTS.forEach((p, i) => {
+    const cy = rowY(i) + ROW_H / 2;
+    const keys = anim.tracks[p.id];
+    for (let n = 0; n + 1 < keys.length; n++) {        // segment line
+      const a = keys[n], b = keys[n + 1];
+      tg.strokeStyle = a.ease === "Constant" ? "#5a4a2a" : "#3d4250";
+      tg.lineWidth = 2;
+      tg.beginPath(); tg.moveTo(tickX(a.t), cy); tg.lineTo(tickX(b.t), cy); tg.stroke();
+      tg.lineWidth = 1;
+    }
+    for (const k of keys) {
+      const x = tickX(k.t);
+      if (x < LABEL_W - 6 || x > w + 6) continue;
+      const sel = selKeys.has(keyId(p.id, k));
+      tg.fillStyle = sel ? "#4f8cff" : k.ease === "Linear" ? "#e7e9ee" : "#e0a33a";
+      tg.beginPath();
+      tg.moveTo(x, cy - 7); tg.lineTo(x + 7, cy); tg.lineTo(x, cy + 7); tg.lineTo(x - 7, cy); tg.closePath();
+      tg.fill();
+      tg.strokeStyle = "#111"; tg.stroke();
+    }
+  });
+  // labels
+  tg.fillStyle = "#1c1e23"; tg.fillRect(0, 0, LABEL_W, h);
+  tg.font = "12px system-ui";
+  PARTS.forEach((p, i) => {
+    tg.fillStyle = p.id === selPart ? "#ffffff" : "#c4c7ce";
+    tg.fillText(p.name, 10, rowY(i) + ROW_H / 2);
+  });
+  tg.strokeStyle = "#33363f";
+  tg.beginPath(); tg.moveTo(LABEL_W + 0.5, 0); tg.lineTo(LABEL_W + 0.5, h); tg.stroke();
+  // playhead
+  const px = tickX(time);
+  if (px >= LABEL_W) {
+    tg.strokeStyle = "#ff5a5a";
+    tg.beginPath(); tg.moveTo(px + 0.5, 0); tg.lineTo(px + 0.5, h); tg.stroke();
+    tg.fillStyle = "#ff5a5a";
+    tg.beginPath(); tg.moveTo(px - 6, 0); tg.lineTo(px + 6, 0); tg.lineTo(px, 8); tg.closePath(); tg.fill();
+  }
+  updateClock();
+}
+
+function keyUnder(x, y) {
+  const row = Math.floor((y - RULER_H) / ROW_H);
+  if (row < 0 || row >= PARTS.length) return null;
+  const part = PARTS[row].id;
+  const t = Math.round(xTick(x));
+  for (const k of anim.tracks[part]) if (Math.abs(tickX(k.t) - x) <= 8) return { part, k };
+  return null;
+}
+
+let drag = null;
+tl.addEventListener("pointerdown", e => {
+  const r = tl.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  tl.setPointerCapture(e.pointerId);
+  if (x < LABEL_W) {                     // part label
+    const row = Math.floor((y - RULER_H) / ROW_H);
+    if (row >= 0 && row < PARTS.length) selectPart(PARTS[row].id);
+    return;
+  }
+  const hit = y >= RULER_H ? keyUnder(x, y) : null;
+  if (hit) {
+    const id = keyId(hit.part, hit.k);
+    if (e.shiftKey || e.ctrlKey) { selKeys.has(id) ? selKeys.delete(id) : selKeys.add(id); }
+    else if (!selKeys.has(id)) { selKeys.clear(); selKeys.add(id); }
+    if (selPart !== hit.part) selectPart(hit.part);
+    drag = { kind: "keys", startT: Math.round(xTick(x)), moved: 0, undone: false,
+             orig: [...selKeys].map(id => ({ id, key: findKey(id), part: id.split("@")[0], t: findKey(id).t })) };
+    setTime(hit.k.t);
+  } else {
+    if (!e.shiftKey) selKeys.clear();
+    drag = { kind: "time" };
+    setTime(Math.max(0, Math.round(xTick(x))));
+  }
+});
+tl.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const r = tl.getBoundingClientRect();
+  const x = e.clientX - r.left;
+  if (drag.kind === "time") { setTime(Math.max(0, Math.round(xTick(x)))); return; }
+  const dt = Math.round(xTick(x)) - drag.startT;
+  if (dt === drag.moved) return;
+  if (!drag.undone) { pushUndo(); drag.undone = true; }
+  const minT = Math.min(...drag.orig.map(o => o.t));
+  const d = Math.max(-minT, dt);
+  drag.moved = dt;
+  for (const o of drag.orig) o.key.t = o.t + d;
+  selKeys = new Set(drag.orig.map(o => keyId(o.part, o.key)));
+  setTime(drag.orig[0].key.t);
+});
+tl.addEventListener("pointerup", () => {
+  if (drag && drag.kind === "keys" && drag.undone) {
+    // a moved key replaces any other key it landed on
+    const parts = new Set(drag.orig.map(o => o.part));
+    const moved = new Set(drag.orig.map(o => o.key));
+    for (const part of parts) {
+      const keep = [];
+      const sorted = anim.tracks[part].sort((a, b) => a.t - b.t);
+      for (const k of sorted) {
+        const clash = keep.findIndex(o => o.t === k.t);
+        if (clash < 0) keep.push(k);
+        else if (moved.has(k)) keep[clash] = k;
+      }
+      anim.tracks[part] = keep;
+    }
+    selKeys = new Set(drag.orig.map(o => keyId(o.part, o.key)));
+  }
+  drag = null;
+  refreshAll();
+});
+tl.addEventListener("dblclick", e => {
+  const r = tl.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const row = Math.floor((y - RULER_H) / ROW_H);
+  if (x < LABEL_W || row < 0 || row >= PARTS.length || keyUnder(x, y)) return;
+  pushUndo();
+  const part = PARTS[row].id;
+  setTime(Math.max(0, Math.round(xTick(x))));
+  const s = sample(part, time);
+  setKey(part, s.rot, s.pos);
+  selectPart(part);
+  refreshAll();
+});
+tl.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = tl.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) {
+    const at = xTick(e.clientX - r.left);
+    pxPerTick = Math.max(2, Math.min(60, pxPerTick * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    scrollX = Math.max(0, at - (e.clientX - r.left - LABEL_W) / pxPerTick);
+  } else {
+    scrollX = Math.max(0, scrollX + (e.deltaY + e.deltaX) / pxPerTick);
+  }
+  drawTimeline();
+}, { passive: false });
+
+// ---------------------------------------------------------- playback ----
+function updateClock() {
+  const t = Math.round(time * 10) / 10;
+  $("clock").textContent = `${Math.round(time)} / ${anim.length} ticks · ${(time / 20).toFixed(2)}s`;
+}
+function setTime(t) {
+  time = Math.max(0, t);
+  applyPose(time);
+  refreshFields();
+  drawTimeline();
+}
+function togglePlay() {
+  playing = !playing;
+  if (playing && time >= anim.length) time = 0;
+  $("btnPlay").textContent = playing ? "❚❚" : "▶";
+  if (!playing) setTime(Math.round(time));
+}
+$("btnPlay").onclick = togglePlay;
+$("btnStop").onclick = () => { if (playing) togglePlay(); setTime(0); };
+
+function refreshAll() {
+  refreshTop();
+  applyPose(time);
+  refreshFields();
+  drawTimeline();
+}
+
+// ---------------------------------------------------------- keyboard ----
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") {
+    if (e.key === "Enter") e.target.blur();
+    return;
+  }
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (ctrl && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+  if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+  if (ctrl && e.key.toLowerCase() === "c") {
+    let keys = [...selKeys].map(id => ({ part: id.split("@")[0], key: findKey(id) })).filter(o => o.key);
+    if (!keys.length) keys = PARTS.map(p => ({ part: p.id, key: { t: Math.round(time), ...sample(p.id, time), ease: "Linear", dir: "InOut" } }));
+    const t0 = Math.min(...keys.map(o => o.key.t));
+    clipboard = keys.map(o => ({ part: o.part, key: { ...JSON.parse(JSON.stringify(o.key)), t: o.key.t - t0 } }));
+    toast(`Copied ${clipboard.length} key${clipboard.length > 1 ? "s" : ""}`, 1500);
+    return;
+  }
+  if (ctrl && e.key.toLowerCase() === "v" && clipboard) {
+    pushUndo();
+    selKeys.clear();
+    for (const o of clipboard) {
+      const t = Math.round(time) + o.key.t;
+      anim.tracks[o.part] = anim.tracks[o.part].filter(k => k.t !== t);
+      const k = { ...JSON.parse(JSON.stringify(o.key)), t };
+      anim.tracks[o.part].push(k);
+      anim.tracks[o.part].sort((a, b) => a.t - b.t);
+      selKeys.add(keyId(o.part, k));
+    }
+    refreshAll();
+    return;
+  }
+  if (ctrl && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    selKeys = new Set(PARTS.flatMap(p => anim.tracks[p.id].map(k => keyId(p.id, k))));
+    drawTimeline();
+    return;
+  }
+  switch (e.key) {
+    case " ": e.preventDefault(); togglePlay(); break;
+    case "r": case "R": setMode("rotate"); break;
+    case "t": case "T": setMode("translate"); break;
+    case "ArrowLeft": setTime(Math.max(0, Math.round(time) - 1)); break;
+    case "ArrowRight": setTime(Math.round(time) + 1); break;
+    case "Home": setTime(0); break;
+    case "End": setTime(anim.length); break;
+    case "Escape": selKeys.clear(); selectPart(null); break;
+    case "Delete": case "Backspace":
+      if (selKeys.size) {
+        pushUndo();
+        for (const id of selKeys) {
+          const [part, t] = id.split("@");
+          anim.tracks[part] = anim.tracks[part].filter(k => k.t !== +t);
+        }
+        selKeys.clear();
+        refreshAll();
+      }
+      break;
+  }
+});
+
+// -------------------------------------------------------------- loop ----
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  drawTimeline();
+}
+new ResizeObserver(resize).observe(view);
+new ResizeObserver(drawTimeline).observe(timeBox);
+
+let last = performance.now();
+function frame(now) {
+  const dt = (now - last) / 1000;
+  last = now;
+  if (playing) {
+    time += dt * 20;
+    if (time >= anim.length) {
+      if (anim.loop) time %= anim.length;
+      else { time = anim.length; togglePlay(); }
+    }
+    applyPose(time);
+    refreshFields();
+    drawTimeline();
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+defaultSkin();
+loadSkin("/skin.png?" + Date.now());
+listAnims();
+refreshAll();
+resize();
+requestAnimationFrame(frame);
+window.__editor = { get anim() { return anim; }, bake, setTime, selectPart, setKey, refreshAll };
+</script>
+</body>
+</html>

@@ -126,6 +126,8 @@ playerevent command {
         coinsCommand();
     } else if (event.commandEquals("levelreset")) {
         levelResetCommand();
+    } else if (event.commandEquals("anim", checkMode="Check beginning")) {
+        animCommand();
     } else if (event.commandEquals("model", checkMode="Check beginning")) {
         rigCommand();
     } else if (event.commandEquals("buildmap")) {
