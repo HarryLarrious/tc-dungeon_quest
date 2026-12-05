@@ -30,6 +30,10 @@
 //   @model   rebuild your rig
 
 declare global "rig %uuid": list[str];
+// what the head display was last set to (see moveHead / turnHead)
+declare global "headT %uuid": vec;
+declare global "headAxis %uuid": vec;
+declare global "headAngle %uuid": num;
 
 /** Pivot of each part in blocks, relative to the rig's feet (index = part + 1).
     In the display's own frame the rig's right side is +x. */
@@ -126,6 +130,9 @@ function equipRig() {
     at.yaw = default.location.yaw + 180;
     line rig = spawnRig(at, default.uuid);
     global "rig %uuid" = rig;
+    global "headT %uuid" = partTranslation(0);
+    global "headAxis %uuid" = vec(0, 1, 0);
+    global "headAngle %uuid" = 0;
     select entitiesByUUID(rig);
     selectedEntity.ride(default.uuid);
     select reset;
@@ -148,6 +155,49 @@ function wrap180(a: num): num {
     return ((a % 360) + 540) % 360 - 180;
 }
 
+/** Glide the head display to translation `t` over `ticks` ticks.
+
+    An update that sets the interpolation but leaves the head where it is
+    makes the client stop drawing the head until its transform really
+    changes (seen on join: the head vanished for seconds, and walk frames
+    that re-sent the same head position kept it gone). So the head is only
+    updated when the value changes. */
+function moveHead(rig: list[str], t: vec, ticks: num) {
+    line was: vec = global "headT %uuid";
+    if (num.abs(t.x - was.x) < 0.0001 && num.abs(t.y - was.y) < 0.0001 && num.abs(t.z - was.z) < 0.0001) {
+        return;
+    }
+    global "headT %uuid" = t;
+    select entitiesByUUID(rig[1]);
+    selectedEntity.setDisplayInterpolation(ticks, 0);
+    selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
+    select reset;
+}
+
+/** Glide the head display to `angle` degrees about `axis` over `ticks` ticks
+    (angle 0: facing straight ahead). Skipped when nothing changes, see
+    moveHead. */
+function turnHead(rig: list[str], axis: vec, angle: num, ticks: num) {
+    line wasAxis: vec = global "headAxis %uuid";
+    line wasAngle = global "headAngle %uuid";
+    if (num.abs(angle) < 0.001 && num.abs(wasAngle) < 0.001) {
+        return;
+    }
+    if (num.abs(angle - wasAngle) < 0.001 && num.abs(axis.x - wasAxis.x) < 0.0001 && num.abs(axis.y - wasAxis.y) < 0.0001 && num.abs(axis.z - wasAxis.z) < 0.0001) {
+        return;
+    }
+    global "headAxis %uuid" = axis;
+    global "headAngle %uuid" = angle;
+    select entitiesByUUID(rig[1]);
+    selectedEntity.setDisplayInterpolation(ticks, 0);
+    if (num.abs(angle) < 0.001) {
+        selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
+    } else {
+        selectedEntity.setDisplayRotationFromAxisAngle(axis, angle);
+    }
+    select reset;
+}
+
 /** Turn the rig's head to `yaw` (+ = to the rig's right) and `pitch`
     (+ = down) degrees from facing straight ahead, gliding over one tick. */
 function setHeadLook(rig: list[str], yaw: num, pitch: num) {
@@ -161,14 +211,11 @@ function setHeadLook(rig: list[str], yaw: num, pitch: num) {
     line qz = -sy * sx;
     line qw = cy * cx;
     line s = num.root(qx * qx + qy * qy + qz * qz);
-    select entitiesByUUID(rig[1]);
-    selectedEntity.setDisplayInterpolation(1, 0);
     if (s < 0.0001) {
-        selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
+        turnHead(rig, vec(0, 1, 0), 0, 1);
     } else {
-        selectedEntity.setDisplayRotationFromAxisAngle(vec(qx / s, qy / s, qz / s), 2 * num.acos(num.clamp(qw, -1, 1)));
+        turnHead(rig, vec(qx / s, qy / s, qz / s), 2 * num.acos(num.clamp(qw, -1, 1)), 1);
     }
-    select reset;
 }
 
 /** Runs for as long as the player is on the plot (from the join event).

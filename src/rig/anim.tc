@@ -28,12 +28,18 @@ function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
         if (k == 0) {
             marker = 6;
         }
+        if (k == 0) {
+            // the head only takes real changes (see moveHead)
+            moveHead(rig, vec(num.parse(v[2] as str), num.parse(v[3] as str) - rideHeight() - 1024 * marker, num.parse(v[4] as str)), ticks);
+            if (lookHead == 0) {
+                turnHead(rig, vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), num.parse(v[8] as str), ticks);
+            }
+            continue;
+        }
         select entitiesByUUID(rig[k + 1]);
         selectedEntity.setDisplayInterpolation(ticks, 0);
         selectedEntity.setDisplayTranslation(num.parse(v[2] as str), num.parse(v[3] as str) - rideHeight() - 1024 * marker, num.parse(v[4] as str));
-        if (k != 0 || lookHead == 0) {
-            selectedEntity.setDisplayRotationFromAxisAngle(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), num.parse(v[8] as str));
-        }
+        selectedEntity.setDisplayRotationFromAxisAngle(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), num.parse(v[8] as str));
         select reset;
     }
 }
@@ -41,14 +47,16 @@ function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
 /** Every part back to standing over `ticks` ticks (the head only moves back
     into place; rigLoop turns it to where the player looks). */
 function restRig(rig: list[str], ticks: num) {
+    moveHead(rig, partTranslation(0), ticks);
     repeat (line i to 6) {
+        if (i == 1) {
+            continue;   // the head, above
+        }
         line t = partTranslation(i - 1);
         select entitiesByUUID(rig[i]);
         selectedEntity.setDisplayInterpolation(ticks, 0);
         selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
-        if (i > 1) {
-            selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
-        }
+        selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
         select reset;
     }
 }

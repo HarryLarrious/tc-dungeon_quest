@@ -130,12 +130,12 @@ vec4 calculateFinalColor(vec4 color) {
 }
 
 void main() {
-    // a rig head the camera is inside (your own, in first person). From
-    // inside a box every face you see is a back face; from outside, a head's
-    // back faces are hidden behind its front faces anyway. So only back faces
-    // near the camera go, and a head the third-person camera is pushed up
-    // against (by a wall behind the player) stays.
-    if (rigView.w > 0.5 && !gl_FrontFacing && length(rigView.xyz) < 1.0) {
+    // your own rig in first person. The camera is then at your eyes, inside
+    // the rig's head, with the body right below it: drop every rig part
+    // within 1.2 blocks of the camera's vertical line, from 2.4 below to 0.6
+    // above it. In third person the camera is a few blocks away, so the
+    // rig draws as usual.
+    if (rigView.w > 0.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
         discard;
     }
     vec2 uv = texCoord0;
