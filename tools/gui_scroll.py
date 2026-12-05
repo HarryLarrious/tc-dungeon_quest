@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Paint the scroll chest menu: resourcepack/.../gui/container/generic_54.png.
+"""Paint the scroll menus: gui/container/generic_54.png (chests) and
+gui/container/inventory.png (survival inventory), in resourcepack/.
 
 The chest screen draws generic_54 in two pieces (26.3 ContainerScreen):
   top    texture rows 0 .. 18*rows+16   (title + chest slots)
@@ -88,31 +89,39 @@ def sheet(im):
             put(im, x, y, side[d] if d < len(side) else P1)
 
 
-def roll(im, y0, rows, end_rx):
-    """A roll across the whole width, its open end on the left."""
+def roll(im, y0, rows, end_rx=None):
+    """A roll across the whole width. With end_rx its left end is open (the
+    spiral shows); without, both ends are simply rounded (small rolls)."""
     h = len(rows)
     cy = y0 + h / 2
     ry = h / 2
-    lcx, rcx = end_rx, 176 - 2.5
+    cap = min(2.5, h / 2)
+    lcx = end_rx if end_rx else cap
+    rcx = 176 - cap
     for y in range(y0, y0 + h):
         for x in range(176):
             px, py = x + 0.5, y + 0.5
             v = (py - cy) / ry
-            u = (px - lcx) / end_rx
-            d = (u * u + v * v) ** 0.5
-            if px < lcx and d > 1.0:
-                put(im, x, y, (0, 0, 0, 0))            # outside the left end
-            elif d <= 1.0:
-                put(im, x, y, roll_end(px - lcx, py - cy, end_rx, ry))
-            else:
-                ur = (px - rcx) / 2.5
-                dr = (ur * ur + v * v) ** 0.5
-                if px > rcx and dr > 1.0:
-                    put(im, x, y, (0, 0, 0, 0))        # rounded right end
-                elif px > rcx and dr > 0.72:
+            if end_rx:
+                u = (px - lcx) / end_rx
+                d = (u * u + v * v) ** 0.5
+                if px < lcx and d > 1.0:
+                    put(im, x, y, (0, 0, 0, 0))
+                    continue
+                if d <= 1.0:
+                    put(im, x, y, roll_end(px - lcx, py - cy, end_rx, ry))
+                    continue
+            cx = lcx if px < lcx else rcx if px > rcx else None
+            if cx is not None:
+                uc = (px - cx) / cap
+                dc = (uc * uc + v * v) ** 0.5
+                if dc > 1.0:
+                    put(im, x, y, (0, 0, 0, 0))     # rounded end
+                    continue
+                if dc > 0.72:
                     put(im, x, y, INK)
-                else:
-                    put(im, x, y, rows[y - y0])
+                    continue
+            put(im, x, y, rows[y - y0])
 
 
 def roll_end(dx, dy, rx, ry):
@@ -186,6 +195,83 @@ def paint():
     return im
 
 
+# ---------- survival inventory (inventory.png, 176 x 166) ----------
+#
+# Slot frames are fixed by the game, so the ledger is a set of ruled boxes,
+# one per group: armour (7,7 1x4), off hand (76,61), crafting (97,17 2x2),
+# result (153,27), inventory (7,83 9x3) and the hotbar on the bottom roll.
+# The armour slots start at y 7, so the top roll here is a small one (rows
+# 0-5); the bottom roll matches the chest's and carries the hotbar.
+# The player model is moved off the sheet by the pack's position_tex_color
+# shader (see MODEL_DX/DY), so the space it used is plain paper.
+
+INV_OUT = ROOT / "resourcepack/assets/minecraft/textures/gui/container/inventory.png"
+INV_TOP_ROLL = [INK, P0, P1, P2, P3, INK]
+INV_BOT_Y = 137                 # bottom roll rows 137-165, hotbar items at y 142
+MODEL_DX, MODEL_DY = -80, 40    # keep in step with position_tex_color.vsh
+
+
+def box(im, fx, fy, cols, rows, close_bottom=True):
+    """A ruled group of slots: heavy outer rules, light rules between cells,
+    each cell pressed into the page along its top and left."""
+    x1, y1 = fx + 18 * cols - 1, fy + 18 * rows - 1
+    for j in range(1, rows):
+        rule_h(im, fy + 18 * j, fx, x1, heavy=False)
+    for y in range(fy + 1, y1 + 1):
+        if (y - fy) % 18:
+            for i in range(1, cols):
+                put(im, fx + 18 * i, y, INK3)
+    for y in range(fy + 1, y1 + 1):
+        if (y - fy) % 18:
+            for x in range(fx + 1, x1):
+                if (x - fx) % 18 == 1 or (y - fy) % 18 == 1:
+                    if im.getpixel((x, y))[:3] == P1:
+                        put(im, x, y, P2)
+    rule_h(im, fy, fx, x1, heavy=True)
+    if close_bottom:
+        rule_h(im, y1, fx, x1, heavy=True)
+    for y in range(fy, y1 + 1 if close_bottom else y1 + 2):
+        put(im, fx, y, INK2)
+        put(im, x1, y, INK2)
+    for x in (fx, x1):
+        put(im, x, fy, INK)
+        if close_bottom:
+            put(im, x, y1, INK)
+
+
+def arrow(im):
+    """Quill arrow from the crafting grid to its result: shows which way it goes."""
+    for x in range(136, 149):
+        put(im, x, 35, INK2 if x > 137 else INK)
+    for k, (dx, dy) in enumerate(((0, 0), (-1, -1), (-1, 1), (-2, -2), (-2, 2))):
+        put(im, 149 + dx, 35 + dy, INK)
+
+
+def paint_inventory():
+    im = blank()
+    side = [INK2, P4, P3]
+    for y in range(6, INV_BOT_Y):
+        for x in range(SHEET_L, SHEET_R + 1):
+            d = min(x - SHEET_L, SHEET_R - x)
+            put(im, x, y, side[d] if d < len(side) else P1)
+    for x in range(SHEET_L + 1, SHEET_R):
+        put(im, x, 6, P3)                                  # crease under the top roll
+    box(im, 7, 7, 1, 4)                                    # armour
+    box(im, 76, 61, 1, 1)                                  # off hand
+    box(im, 97, 17, 2, 2)                                  # crafting
+    box(im, 153, 27, 1, 1)                                 # result
+    box(im, 7, 83, 9, 3, close_bottom=False)               # inventory: the roll closes it
+    arrow(im)
+    roll(im, 0, INV_TOP_ROLL)
+    roll(im, INV_BOT_Y, BOT_ROLL, 4.0)
+    for y in (INV_BOT_Y + 4, INV_BOT_Y + 22):              # hotbar, ruled on the roll
+        rule_h(im, y, 8, 168, heavy=False)
+    for y in range(INV_BOT_Y + 5, INV_BOT_Y + 22):
+        for x in [168] + list(range(25, 152, 18)):
+            put(im, x, y, INK3)
+    return im
+
+
 # ---------- preview: chests of 1-6 rows as the game would cut them ----------
 
 def mc_text(canvas, font, widths, s, x, y, color=(64, 64, 64)):
@@ -242,6 +328,42 @@ def preview(tex, out_dir, assets):
     strip.resize((strip.width * 2, strip.height * 2), Image.NEAREST).save(out_dir / "all_sizes_x2.png")
 
 
+def preview_inventory(tex, out_dir, assets):
+    font = Image.open(assets / "textures/font/ascii.png").convert("RGBA")
+    widths = []
+    for o in range(256):
+        gx, gy = (o % 16) * 8, (o // 16) * 8
+        w = 0
+        for dx in range(8):
+            if any(font.getpixel((gx + dx, gy + dy))[3] for dy in range(8)):
+                w = dx + 1
+        widths.append(w if o != 32 else 3)
+    items = [Image.open(assets / f"textures/item/{n}.png").convert("RGBA") for n in
+             ("diamond_sword", "apple", "book", "golden_apple", "iron_pickaxe", "map",
+              "potion", "bread", "coal", "emerald")]
+    pad = 100
+    c = Image.new("RGBA", (176 + pad + 8, 166 + 16), (54, 60, 70, 255))
+    ox, oy = pad, 8
+    c.alpha_composite(tex.crop((0, 0, 176, 166)), (ox, oy))
+    mc_text(c, font, widths, "Crafting", ox + 97, oy + 6)
+    for i, (x, y) in enumerate(((8, 8), (8, 44), (77, 62), (98, 18), (116, 36), (154, 28))):
+        c.alpha_composite(items[i % len(items)], (ox + x, oy + y))
+    for col in range(0, 9, 3):
+        c.alpha_composite(items[(col + 4) % len(items)], (ox + 8 + col * 18, oy + 84))
+    for col in range(9):
+        c.alpha_composite(items[col % len(items)], (ox + 8 + col * 18, oy + 142))
+    # stand-in for the player model, where the shader puts it (front view, default skin)
+    skin = Image.open(assets / "textures/entity/player/wide/steve.png").convert("RGBA")
+    fig = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
+    for src, dst in (((8, 8, 16, 16), (4, 0)), ((20, 20, 28, 32), (4, 8)), ((44, 20, 48, 32), (0, 8)),
+                     ((36, 52, 40, 64), (12, 8)), ((4, 20, 8, 32), (4, 20)), ((20, 52, 24, 64), (8, 20))):
+        fig.alpha_composite(skin.crop(src), dst)
+    fig = fig.resize((30, 60), Image.NEAREST)
+    bx0, by0 = 26 + MODEL_DX, 8 + MODEL_DY
+    c.alpha_composite(fig, (ox + bx0 + 10, oy + by0 + 6))
+    c.resize((c.width * 4, c.height * 4), Image.NEAREST).save(out_dir / "inventory_x4.png")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", type=pathlib.Path)
@@ -250,9 +372,12 @@ def main():
     tex = paint()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     tex.save(OUT)
-    print("wrote", OUT.relative_to(ROOT))
+    inv = paint_inventory()
+    inv.save(INV_OUT)
+    print("wrote", OUT.relative_to(ROOT), "and", INV_OUT.relative_to(ROOT))
     if a.preview:
         preview(tex, a.preview, a.assets)
+        preview_inventory(inv, a.preview, a.assets)
         print("previews in", a.preview)
 
 
