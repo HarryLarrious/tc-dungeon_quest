@@ -3,19 +3,26 @@
 
 The plot sends players the zip straight from GitHub:
   https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip
-so after changing the pack: run this, commit the zip, push. GitHub's raw
-cache can serve the old zip for about 5 minutes after a push.
+so after changing the pack: run this, place the plot code, commit, push.
+
+The URL ends in ?v=<zip sha1>, which this script writes into
+src/events/startup.tc. A client that already has the pack loaded only
+downloads it again when the URL changes, so each new build gets a new URL
+(GitHub ignores the query; it also skips the raw cache's stale copy).
 
 The zip is deterministic (sorted entries, fixed timestamps), so rebuilding an
 unchanged pack gives byte-identical output and no git diff.
 """
 import hashlib
 import pathlib
+import re
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "resourcepack"
 OUT = ROOT / "resourcepack.zip"
+STARTUP = ROOT / "src/events/startup.tc"
+URL = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip"
 
 
 def main():
@@ -28,6 +35,13 @@ def main():
             z.writestr(info, p.read_bytes())
     sha1 = hashlib.sha1(OUT.read_bytes()).hexdigest()
     print(f"{OUT.name}: {len(files)} files, {OUT.stat().st_size} bytes, sha1 {sha1}")
+    src = STARTUP.read_text()
+    new, n = re.subn(r'(global "packUrl" = )"[^"]*";', rf'\1"{URL}?v={sha1[:12]}";', src)
+    if n != 1:
+        raise SystemExit(f'{STARTUP.name}: expected one global "packUrl" = "..."; line, found {n}')
+    if new != src:
+        STARTUP.write_text(new)
+        print(f"{STARTUP.relative_to(ROOT)}: packUrl -> ?v={sha1[:12]} (place the plot code)")
 
 
 if __name__ == "__main__":
