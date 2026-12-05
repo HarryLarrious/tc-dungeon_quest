@@ -241,13 +241,16 @@ def box(im, fx, fy, cols, rows, close_bottom=True):
 
 
 def blank_extras():
-    """Transparent stand-ins for game-drawn bits the inventory doesn't show,
+    """Transparent stand-ins for game-drawn bits the menus don't show,
     and an empty title for the inventory's crafting grid."""
     import json
     for name, size in (("container/slot/helmet", (16, 16)), ("container/slot/chestplate", (16, 16)),
                        ("container/slot/leggings", (16, 16)), ("container/slot/boots", (16, 16)),
                        ("container/slot/shield", (16, 16)), ("recipe_book/button", (20, 18)),
-                       ("recipe_book/button_highlighted", (20, 18))):
+                       ("recipe_book/button_highlighted", (20, 18)),
+                       # no hover glow on slots, in every menu
+                       ("container/slot_highlight_back", (24, 24)),
+                       ("container/slot_highlight_front", (24, 24))):
         out = PACK / f"textures/gui/sprites/{name}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGBA", size, (0, 0, 0, 0)).save(out)
