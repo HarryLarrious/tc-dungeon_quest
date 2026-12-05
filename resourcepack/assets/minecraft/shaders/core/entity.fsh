@@ -110,19 +110,20 @@ vec2 rigRemap(vec2 uv, int part) {
 // the world, where the rig stands in for it. In third person your eyes sit on
 // the camera's centre line, up to 4 blocks ahead (closer when a wall is in
 // the way), so the body fills a vertical cylinder hanging from a point on that
-// line: 0.75 blocks around it, from 1.8 below the eyes to 0.45 above. (In
-// first person the game doesn't draw your body at all.)
+// line: 1.15 blocks around it (a cape blows back up to a block while you
+// move), from 1.9 below the eyes to 0.6 above. (In first person the game
+// doesn't draw your body at all.)
 bool ownBody(vec3 p) {
     vec3 fwd = -vec3(ModelViewMat[0][2], ModelViewMat[1][2], ModelViewMat[2][2]);
     // eye distances along the centre line that put p's height in range
     float lo = 0.2;
     float hi = 4.05;
     if (abs(fwd.y) > 0.001) {
-        float a = (p.y - 0.45) / fwd.y;
-        float b = (p.y + 1.8) / fwd.y;
+        float a = (p.y - 0.6) / fwd.y;
+        float b = (p.y + 1.9) / fwd.y;
         lo = max(lo, min(a, b));
         hi = min(hi, max(a, b));
-    } else if (p.y < -1.8 || p.y > 0.45) {
+    } else if (p.y < -1.9 || p.y > 0.6) {
         return false;
     }
     if (lo > hi) {
@@ -132,7 +133,7 @@ bool ownBody(vec3 p) {
     float f2 = dot(fwd.xz, fwd.xz);
     float d = f2 > 0.000001 ? clamp(dot(p.xz, fwd.xz) / f2, lo, hi) : lo;
     vec2 off = p.xz - fwd.xz * d;
-    return dot(off, off) < 0.75 * 0.75;
+    return dot(off, off) < 1.15 * 1.15;
 }
 
 vec4 calculateFinalColor(vec4 color) {

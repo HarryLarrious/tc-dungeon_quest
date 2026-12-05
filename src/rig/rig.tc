@@ -125,11 +125,16 @@ function playerRig(): list[str] {
     barrier, which draws nothing, and don't see the disguise themselves.
     Unlike Invisibility, this leaves the player visible to their own client,
     so the inventory screen still shows them; the pack's entity shader drops
-    their body in the world (see entity.fsh), where the rig stands in. */
+    their body in the world (see entity.fsh), where the rig stands in.
+
+    Others see the disguise as a falling block, which carries its riders
+    0.98 blocks up instead of a player's 1.8, so it's shifted up by the
+    difference to keep everyone's rig on the ground. */
 function hidePlayerBody() {
     default.removePotionEffect(pot("Invisibility"));
     default.disguiseAsBlock(item("barrier"));
     default.setOwnDisguiseVisibility(visible="Disable");
+    default.shiftDisguiseVertically(rideHeight() - 0.98);
 }
 
 /** Hide the player's body and give them a fresh rig riding them. */
