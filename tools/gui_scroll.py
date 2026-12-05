@@ -466,8 +466,12 @@ def write_stats():
         paint_stat_icon(name).save(DQ / f"textures/item/stat_{name}.png")
         paint_field(stat).save(DQ / f"textures/item/stat_{name}_field.png")
         (DQ / f"models/item/stat_{name}.json").write_text(json.dumps(stat_model(name), indent=2) + "\n")
-        item = {"model": {"type": "minecraft:model", "model": f"dq:item/stat_{name}",
-                          "tints": [{"type": "minecraft:potion", "default": 0}]},
+        # only drawn in inventories: in the helmet slot it would sit on the player's head
+        item = {"model": {"type": "minecraft:select", "property": "minecraft:display_context",
+                          "cases": [{"when": "gui", "model": {
+                              "type": "minecraft:model", "model": f"dq:item/stat_{name}",
+                              "tints": [{"type": "minecraft:potion", "default": 0}]}}],
+                          "fallback": {"type": "minecraft:empty"}},
                 "oversized_in_gui": True}
         (DQ / f"items/stat_{name}.json").write_text(json.dumps(item, indent=2) + "\n")
 

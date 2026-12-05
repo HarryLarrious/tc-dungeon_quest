@@ -3,10 +3,10 @@
 
 // Vanilla 26.3 entity.vsh plus the Dungeon Quest player rig decode.
 //
-// Rig parts are item displays holding a player head. Each part except the
-// head is pushed down by 1024 * k blocks with its display translation, where
-// k is the part number (1 torso, 2 right arm, 3 left arm, 4 right leg,
-// 5 left leg). Position is camera-relative, so a vertex more than 512 blocks
+// Rig parts are item displays holding a player head. Each part is pushed
+// down by 1024 * k blocks with its display translation, where k is the part
+// number (1 torso, 2 right arm, 3 left arm, 4 right leg, 5 left leg, and 6
+// for the head, which is drawn as part 0). Position is camera-relative, so a vertex more than 512 blocks
 // below the camera can only be a rig part: read k back from its height, move
 // the vertex back up, and pass k to the fragment shader inside the texture
 // coordinate (u + 2k). entity.fsh then maps the head texture onto the
@@ -66,8 +66,18 @@ void main() {
         rigPart = floor((512.0 - Position.y) / 1024.0);
         pos.y += 1024.0 * rigPart;
     }
+    // the head comes as part 6; hide it when the camera is inside it (your
+    // own rig in first person), then draw it as the head it is
+    bool hidden = false;
+    if (rigPart == 6.0) {
+        hidden = length(pos) < 0.75;
+        rigPart = 0.0;
+    }
 
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
+    if (hidden) {
+        gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+    }
 
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);

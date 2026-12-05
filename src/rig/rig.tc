@@ -1,23 +1,29 @@
 // Player rig: a 3D player model made of six item displays, each holding a
-// player head with the player's skin. The resource pack (resourcepack/)
-// turns each head into a body part:
+// player head with the player's skin. Every player gets one: it rides the
+// player, who is made invisible, so it moves with them, and a loop turns it
+// with their body and swings its arms and legs as they walk.
+//
+// The resource pack (resourcepack/) turns each head into a body part:
 //
 //   part 0 head       dq:rig_head (cube sits on the pivot)
 //   part 1 torso      dq:rig_limb (cube hangs from the pivot)
 //   part 2 right arm  part 3 left arm  part 4 right leg  part 5 left leg
 //
-// Part k is moved 1024 * k blocks down with its display translation; the
+// Part k is moved 1024 * k blocks down with its display translation (the
+// head, k = 0, is moved down 1024 * 6 so the shader can find it too); the
 // pack's entity shader reads k back from that height, moves the part back up
-// and maps the matching body part of the skin onto the cube. So the Y
-// translation of a part is always (pivot height - 1024 * k), and limbs are
-// posed with the display's left rotation, which turns them about their pivot.
+// and maps the matching body part of the skin onto the cube. It also hides
+// the head when the camera is inside it, so it doesn't block your view in
+// first person. Limbs are posed with the display's left rotation, which
+// turns them about their pivot.
 //
-// The rig faces the yaw of the location it was spawned at; keep its pitch 0.
+// A rider sits on top of the player's hitbox (1.8 blocks up, 1.5 while
+// sneaking), so every part's translation is lowered by that much to put the
+// rig's feet on the ground.
 //
-//   @model           spawn your rig 3 blocks in front of you
-//   @model walk      swing the arms and legs
-//   @model stop      stand still
-//   @model clear     remove your rig
+//   @model   rebuild your rig
+
+declare global "rig %uuid": list[str];
 
 /** Pivot of each part in blocks, relative to the rig's feet (index = part + 1).
     In the display's own frame the rig's right side is +x. */
@@ -44,12 +50,40 @@ function rigScales(): list[vec] {
     ];
 }
 
+/** Height of the player's hitbox, where riders sit. */
+function rideHeight(sneaking: num): num {
+    if (sneaking == 1) {
+        return 1.5;
+    }
+    return 1.8;
+}
+
+/** Translation of part `part` for a rig riding at `height` above its feet. */
+function partTranslation(part: num, height: num): vec {
+    line p = rigPivots()[part + 1] as vec;
+    line k = part;
+    if (part == 0) {
+        k = 6;
+    }
+    return vec(p.x, p.y - height - 1024 * k, p.z);
+}
+
+/** Put every part at its place for a rig riding at `height`. */
+function placeRigParts(rig: list[str], height: num) {
+    repeat (line i to 6) {
+        line t = partTranslation(i - 1, height);
+        select entitiesByUUID(rig[i]);
+        selectedEntity.setDisplayInterpolation(0, 0);
+        selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
+        select reset;
+    }
+}
+
 /** Spawn a rig wearing `skin` (player name or UUID) at `at`. Returns the six
     display UUIDs, head first. */
-function spawnRig(at: loc, skin: str): list[str] {
+function spawnRig(at: loc, skin: str, height: num): list[str] {
     line spot: loc = at;
     spot.pitch = 0;
-    line pivots = rigPivots();
     line scales = rigScales();
     line head: item = item("player_head").setHeadTexture(skin);
     line uuids: list[str] = [];
@@ -60,8 +94,8 @@ function spawnRig(at: loc, skin: str): list[str] {
             it = head.setModel("dq:rig_head");
         }
         game.spawnItemDisplay(spot, it);
-        line p = pivots[i] as vec;
-        lastEntity.setDisplayTranslation(p.x, p.y - 1024 * k, p.z);
+        line t = partTranslation(k, height);
+        lastEntity.setDisplayTranslation(t.x, t.y, t.z);
         lastEntity.setDisplayScale(scales[i] as vec);
         lastEntity.setDisplayTeleportDuration(1);
         uuids.append(lastEntity.uuid);
@@ -83,15 +117,6 @@ function poseRigPart(rig: list[str], part: num, pitch: num, yaw: num, roll: num,
     select reset;
 }
 
-/** Move the whole rig (its feet) to `to`; the displays glide there over a tick. */
-function moveRig(rig: list[str], dest: loc) {
-    line spot: loc = dest;
-    spot.pitch = 0;
-    select entitiesByUUID(rig);
-    selectedEntity.teleport(spot);
-    select reset;
-}
-
 function removeRig(rig: list[str]) {
     if (rig.len() == 0) {
         return;
@@ -101,66 +126,118 @@ function removeRig(rig: list[str]) {
     select reset;
 }
 
-/** Body of @model [walk|stop|clear]. */
-function rigCommand() {
-    line args: list = event.commandArguments;
-    line sub: str = "";
-    if (args.len() > 0) {
-        sub = (args[args.len()] as str).setCase(case="lowercase");
-    }
-    // the variable is 0 (not a list) until this player's first rig
-    line rig: list[str] = [];
+/** The player's rig, or [] if they have none (the variable is 0, not a
+    list, until their first one). */
+function playerRig(): list[str] {
     if (var.isType(global "rig %uuid", type="List")) {
-        rig = global "rig %uuid" as list[str];
+        return global "rig %uuid" as list[str];
     }
-    if (sub == "clear") {
-        global "rigWalk %uuid" = 0;
-        removeRig(rig);
-        global "rig %uuid" = [];
-        return;
-    }
-    if (sub == "walk") {
-        if (global "rigWalk %uuid" == 1 || rig.len() == 0) {
-            return;
-        }
-        global "rigWalk %uuid" = 1;
-        rigWalk();
-        return;
-    }
-    if (sub == "stop") {
-        global "rigWalk %uuid" = 0;
-        return;
-    }
-    removeRig(rig);
-    line at: loc = default.location;
-    at.pitch = 0;
-    at = at + default.direction.setLength(3);
-    at.yaw = at.yaw + 180;   // face the player
-    global "rig %uuid" = spawnRig(at, default.uuid);
-    default.sendMessage(s"<aqua>rig spawned:</aqua> <gray>@model walk, @model stop, @model clear</gray>");
+    return [];
 }
 
-declare global "rig %uuid": list[str];
-declare global "rigWalk %uuid": num;
+/** Make the player invisible and give them a fresh rig riding them. */
+function equipRig() {
+    removeRig(playerRig());
+    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
+    line sneaking = 0;
+    if (default.isSneaking()) {
+        sneaking = 1;
+    }
+    line at: loc = default.location;
+    at.yaw = default.bodyYaw;
+    line rig = spawnRig(at, default.uuid, rideHeight(sneaking));
+    global "rig %uuid" = rig;
+    select entitiesByUUID(rig);
+    selectedEntity.ride(default.uuid);
+    select reset;
+}
 
-/** Walk cycle for the player's test rig while rigWalk is on (runs in the
-    command event's thread, so it can use %uuid). */
-function rigWalk() {
-    line swing = 30;
-    line dir = 1;
-    while (global "rigWalk %uuid" == 1) {
-        line rig: list[str] = global "rig %uuid";
-        poseRigPart(rig, 2, swing * dir, 0, 0, 10);
-        poseRigPart(rig, 3, -swing * dir, 0, 0, 10);
-        poseRigPart(rig, 4, -swing * dir, 0, 0, 10);
-        poseRigPart(rig, 5, swing * dir, 0, 0, 10);
-        dir = -dir;
-        wait(10);
+/** Get the rig back on the player if it fell off (respawn makes a new
+    player entity, which has no passengers). */
+function remountRig() {
+    line rig = playerRig();
+    if (rig.len() == 0) {
+        return;
     }
-    line rig: list[str] = global "rig %uuid";
-    repeat (line p to 5) {
-        poseRigPart(rig, p, 0, 0, 0, 5);
+    select entitiesByUUID(rig);
+    selectedEntity.ride(default.uuid);
+    select reset;
+}
+
+/** Runs for as long as the player is on the plot (from the join event):
+    turns the rig with the player's body and animates the limbs from how far
+    the player moved, like the vanilla walk animation: the swing follows a
+    phase that advances with distance walked, its size follows speed. */
+function rigLoop() {
+    line last: loc = default.location;
+    line phase = 0;
+    line amount = 0;
+    line tick = 0;
+    line lastYaw = 1000;
+    line posed = 1;
+    repeat {
+        line rig = playerRig();
+        if (rig.len() == 6) {
+            line now: loc = default.location;
+            line dx = now.x - last.x;
+            line dz = now.z - last.z;
+            line dist = num.root(dx * dx + dz * dz);
+            last = now;
+            if (dist > 2) {
+                dist = 0;      // teleported
+            }
+            amount = amount + (num.min(dist * 4, 1) - amount) * 0.4;
+            phase = phase + amount;
+
+            line yaw = default.bodyYaw;
+            if (num.abs(yaw - lastYaw) > 0.5) {
+                select entitiesByUUID(rig);
+                selectedEntity.setRotation(0, yaw);
+                select reset;
+                lastYaw = yaw;
+            }
+
+            tick += 1;
+            if (tick % 2 == 0) {
+                if (amount > 0.05) {
+                    line c = num.cosr(phase * 0.6662);
+                    line leg = 60 * amount * c;
+                    line arm = 45 * amount * c;
+                    poseRigPart(rig, 2, arm, 0, 0, 2);
+                    poseRigPart(rig, 3, -arm, 0, 0, 2);
+                    poseRigPart(rig, 4, -leg, 0, 0, 2);
+                    poseRigPart(rig, 5, leg, 0, 0, 2);
+                    posed = 1;
+                } else if (posed == 1) {
+                    repeat (line p to 5) {
+                        poseRigPart(rig, p, 0, 0, 0, 4);
+                    }
+                    posed = 0;
+                    phase = 0;
+                }
+            }
+        }
+        wait(1);
     }
+}
+
+/** Body of @model: rebuild your rig. */
+function rigCommand() {
+    equipRig();
+    default.sendMessage(s"<aqua>rig rebuilt</aqua>");
+}
+
+playerevent sneak {
+    placeRigParts(playerRig(), rideHeight(1));
+}
+
+playerevent unsneak {
+    placeRigParts(playerRig(), rideHeight(0));
+}
+
+playerevent leave {
+    removeRig(playerRig());
+    global "rig %uuid" = [];
 }
 
 playerevent resourcePackLoad {
