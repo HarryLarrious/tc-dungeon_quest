@@ -1,0 +1,164 @@
+// Player rig: a 3D player model made of six item displays, each holding a
+// player head with the player's skin. The resource pack (resourcepack/)
+// turns each head into a body part:
+//
+//   part 0 head       dq:rig_head (cube sits on the pivot)
+//   part 1 torso      dq:rig_limb (cube hangs from the pivot)
+//   part 2 right arm  part 3 left arm  part 4 right leg  part 5 left leg
+//
+// Part k is moved 1024 * k blocks down with its display translation; the
+// pack's entity shader reads k back from that height, moves the part back up
+// and maps the matching body part of the skin onto the cube. So the Y
+// translation of a part is always (pivot height - 1024 * k), and limbs are
+// posed with the display's left rotation, which turns them about their pivot.
+//
+// The rig faces the yaw of the location it was spawned at; keep its pitch 0.
+//
+//   @model           spawn your rig 3 blocks in front of you
+//   @model walk      swing the arms and legs
+//   @model stop      stand still
+//   @model clear     remove your rig
+
+/** Pivot of each part in blocks, relative to the rig's feet (index = part + 1). */
+function rigPivots(): list[vec] {
+    return [
+        vec(0, 1.5, 0),          // head: neck
+        vec(0, 1.5, 0),          // torso: neck
+        vec(-0.375, 1.5, 0),     // right arm: shoulder
+        vec(0.375, 1.5, 0),      // left arm: shoulder
+        vec(-0.125, 0.75, 0),    // right leg: hip
+        vec(0.125, 0.75, 0),     // left leg: hip
+    ];
+}
+
+/** Display scale of each part: turns the 8x8x8 head into the part's box. */
+function rigScales(): list[vec] {
+    return [
+        vec(1, 1, 1),            // head 8x8x8
+        vec(1, 1.5, 0.5),        // torso 8x12x4
+        vec(0.5, 1.5, 0.5),      // arms 4x12x4
+        vec(0.5, 1.5, 0.5),
+        vec(0.5, 1.5, 0.5),      // legs 4x12x4
+        vec(0.5, 1.5, 0.5),
+    ];
+}
+
+/** Spawn a rig wearing `skin` (player name or UUID) at `at`. Returns the six
+    display UUIDs, head first. */
+function spawnRig(at: loc, skin: str): list[str] {
+    line spot: loc = at;
+    spot.pitch = 0;
+    line pivots = rigPivots();
+    line scales = rigScales();
+    line head: item = item("player_head").setHeadTexture(skin);
+    line uuids: list[str] = [];
+    repeat (line i to 6) {
+        line k = i - 1;
+        line it: item = head.setModel("dq:rig_limb");
+        if (k == 0) {
+            it = head.setModel("dq:rig_head");
+        }
+        game.spawnItemDisplay(spot, it);
+        line p = pivots[i] as vec;
+        lastEntity.setDisplayTranslation(p.x, p.y - 1024 * k, p.z);
+        lastEntity.setDisplayScale(scales[i] as vec);
+        lastEntity.setDisplayTeleportDuration(1);
+        uuids.append(lastEntity.uuid);
+    }
+    return uuids;
+}
+
+/** Angle in degrees -> 0..360, the range the rotation action takes. */
+function wrapDeg(a: num): num {
+    return ((a % 360) + 360) % 360;
+}
+
+/** Turn one part about its pivot over `ticks` ticks (0 = snap).
+    pitch swings forward/back, roll swings sideways. */
+function poseRigPart(rig: list[str], part: num, pitch: num, yaw: num, roll: num, ticks: num) {
+    select entitiesByUUID(rig[part + 1]);
+    selectedEntity.setDisplayInterpolation(ticks, 0);
+    selectedEntity.setDisplayRotationFromEulerAngles(wrapDeg(pitch), wrapDeg(yaw), wrapDeg(roll));
+    select reset;
+}
+
+/** Move the whole rig (its feet) to `to`; the displays glide there over a tick. */
+function moveRig(rig: list[str], dest: loc) {
+    line spot: loc = dest;
+    spot.pitch = 0;
+    select entitiesByUUID(rig);
+    selectedEntity.teleport(spot);
+    select reset;
+}
+
+function removeRig(rig: list[str]) {
+    select entitiesByUUID(rig);
+    selectedEntity.remove();
+    select reset;
+}
+
+/** Body of @model [walk|stop|clear]. */
+function rigCommand() {
+    line args: list = event.commandArguments;
+    line sub: str = "";
+    if (args.len() > 0) {
+        sub = (args[args.len()] as str).setCase(case="lowercase");
+    }
+    line rig: list[str] = global "rig %uuid";
+    if (sub == "clear") {
+        global "rigWalk %uuid" = 0;
+        removeRig(rig);
+        global "rig %uuid" = [];
+        return;
+    }
+    if (sub == "walk") {
+        if (global "rigWalk %uuid" == 1) {
+            return;
+        }
+        global "rigWalk %uuid" = 1;
+        rigWalk();
+        return;
+    }
+    if (sub == "stop") {
+        global "rigWalk %uuid" = 0;
+        return;
+    }
+    removeRig(rig);
+    line at: loc = default.location;
+    at.pitch = 0;
+    at = at + default.direction.setLength(3);
+    at.yaw = at.yaw + 180;   // face the player
+    global "rig %uuid" = spawnRig(at, default.uuid);
+    default.sendMessage(s"<aqua>rig spawned:</aqua> <gray>@model walk, @model stop, @model clear</gray>");
+}
+
+declare global "rig %uuid": list[str];
+declare global "rigWalk %uuid": num;
+
+/** Walk cycle for the player's test rig while rigWalk is on (runs in the
+    command event's thread, so it can use %uuid). */
+function rigWalk() {
+    line swing = 30;
+    line dir = 1;
+    while (global "rigWalk %uuid" == 1) {
+        line rig: list[str] = global "rig %uuid";
+        poseRigPart(rig, 2, swing * dir, 0, 0, 10);
+        poseRigPart(rig, 3, -swing * dir, 0, 0, 10);
+        poseRigPart(rig, 4, -swing * dir, 0, 0, 10);
+        poseRigPart(rig, 5, swing * dir, 0, 0, 10);
+        dir = -dir;
+        wait(10);
+    }
+    line rig: list[str] = global "rig %uuid";
+    repeat (line p to 5) {
+        poseRigPart(rig, p, 0, 0, 0, 5);
+    }
+}
+
+playerevent resourcePackLoad {
+    default.sendMessage(s"<green>resource pack loaded</green>");
+}
+
+playerevent resourcePackDecline {
+    default.sendMessage(s"<yellow>without the resource pack, models show as plain player heads</yellow>");
+}
