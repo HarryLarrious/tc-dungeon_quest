@@ -13,6 +13,9 @@ gameevent startup {
 playerevent join {
     // no jumping: the terrain has slab half-steps on every walkable 1-block rise
     default.setMovementAttribute(0, attr="Jump strength");
+    // no crouching: sneaking can't be cancelled (the client crouches by itself),
+    // so it keeps full speed and the rig stays standing (src/rig/rig.tc)
+    default.setMovementAttribute(1, attr="Sneaking speed");
     giveCaptureWand();
     default.sendResourcePack(global "packUrl" as str);
     initLevel();
