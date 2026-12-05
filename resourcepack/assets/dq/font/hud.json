@@ -35,6 +35,42 @@
       "chars": [
         "x"
       ]
+    },
+    {
+      "type": "bitmap",
+      "file": "dq:font/hud_coin.png",
+      "height": 8,
+      "ascent": 7,
+      "chars": [
+        "c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "dq:font/hud_coin_plate_left.png",
+      "height": 12,
+      "ascent": 7,
+      "chars": [
+        "["
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "dq:font/hud_coin_plate_mid.png",
+      "height": 12,
+      "ascent": 7,
+      "chars": [
+        "="
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "dq:font/hud_coin_plate_right.png",
+      "height": 12,
+      "ascent": 7,
+      "chars": [
+        "]"
+      ]
     }
   ]
 }

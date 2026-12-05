@@ -1,5 +1,6 @@
 // Top-left HUD: the player's head with a level badge, their name, a health
-// bar and an xp bar (filled bars with the values written in them).
+// bar and an xp bar (filled bars with the values written in them), and their
+// coins under the bars.
 //
 // It is drawn from boss bar titles (the bars themselves are blank in the
 // pack), written as MiniMessage and parsed at run time so <head:...> works.
@@ -13,7 +14,9 @@
 //   #FA<bar>0<fill>  bar 0 (health) or 1 (xp), filled fill/255
 //
 // Widths (default font): "H", "P", "E", "X", digits and "/" 6, space 4.
-// HUD font glyphs: frame 33, head 8, badge 17, health bar 97, xp bar 89.
+// HUD font glyphs: frame 33, head 8, badge 17, health bar 97, xp bar 89, coin 8;
+// the coins' paper plate is "[" 15, "=" 6 (one per digit), "]" 3, each glyph
+// followed by -1 to undo the font's 1 px gap.
 // Layout and pictures: tools/gui_scroll.py.
 
 /** Two hex digits for 0..255. */
@@ -99,6 +102,15 @@ function updateHud() {
     // bars, then their text on top
     raw = raw + hudBar(0, "h", 97, hp, maxHp) + hudBar(1, "x", 89, xp, need);
     raw = raw + barText(4, 96, "HP", 12, hp, maxHp) + barText(5, 88, "EXP", 18, xp, need);
+    // coins: paper plate sized to the digits, then the icon (as drawn) and count in gold
+    line coins = num.floor(saved "coins %uuid");
+    line coinDigits = digitsWidth(coins) / 6;
+    line plate: str = "<#FD80FB><shadow:#00000000><font:dq:hud>[" + hudSpace(-1);
+    repeat (coinDigits) {
+        plate = plate + "=" + hudSpace(-1);
+    }
+    raw = raw + plate + "]" + hudSpace(-1) + "<reset>" + hudSpace(0 - 18 - digitsWidth(coins));
+    raw = raw + hudSpan(7, 0, "<font:dq:hud>c</font> ") + hudSpan(7, 1, "" + coins) + hudSpace(0 - 12 - digitsWidth(coins));
     default.setBossBar(txt.parseExpression(raw, allowed="Full"), 0, 1, 1, color="White");
 
     // the name, alone in boss bar 2 (gold)

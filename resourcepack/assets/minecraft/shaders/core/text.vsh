@@ -53,6 +53,8 @@ vec4 hudPiece(int seg) {
     if (seg == 2) return vec4(0.0, 22.0, 1.0, 0.0);   // level badge
     if (seg == 3) return vec4(0.0, 24.0, 1.0, 0.0);   // level number
     if (seg == 4) return vec4(34.0, 14.0, 1.0, 0.0);  // health text
+    if (seg == 7) return vec4(37.0, 39.0, 1.0, 0.0);  // coins: icon and count
+    if (seg == 8) return vec4(34.0, 37.0, 1.0, 0.0);  // coins: paper plate
     return vec4(34.0, 27.0, 1.0, 0.0);                // xp text
 }
 

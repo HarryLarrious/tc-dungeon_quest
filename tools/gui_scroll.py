@@ -521,6 +521,8 @@ def shade_field(field, n):
 #   frame (0, 0) 32 x 32, head (4, 4) 8 x 8 at 3x, level badge (0, 22) 16 x 11
 #   name centred on x 82, top 1;   health bar (34, 11) 96 x 13;   xp bar (34, 25) 88 x 11
 #   health text (37, 14);  xp text (37, 27)
+#   coins: paper plate (34, 37), 12 tall, 6 * digits + 18 wide (left end 15,
+#   one 6 px middle per digit, right end 3); coin icon + count in gold (37, 39)
 
 FONT = ROOT / "resourcepack/assets/dq/font"
 FONT_TEX = ROOT / "resourcepack/assets/dq/textures/font"
@@ -586,6 +588,56 @@ def paint_hud_bar(w, h):
     return im
 
 
+# coin: a gold piece lit from the top left, with a darker stamped ring on its face
+HUD_COIN = ("""
+..ooo..
+.ow11o.
+ow1dd3o
+o1d1d3o
+o1dd23o
+.o233o.
+..ooo..
+""", {"o": (70, 42, 10), "w": (255, 246, 200), "1": (255, 220, 110), "2": (232, 176, 50),
+      "3": (176, 110, 24), "d": (196, 132, 30)})
+
+
+def paint_hud_coin():
+    art, pal = HUD_COIN
+    im = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+    for y, row in enumerate(art.strip("\n").split("\n")):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                im.putpixel((x, y), pal[ch] + (255,))
+    return im
+
+
+COIN_PLATE_H = 12
+
+
+def paint_coin_plate(w):
+    """Paper plate behind the coins, in the portrait frame's style: ink rim,
+    lit top, shaded bottom, rounded corners."""
+    h = COIN_PLATE_H
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    for y in range(h):
+        for x in range(w):
+            edge = x in (0, w - 1) or y in (0, h - 1)
+            put(im, x, y, INK2 if edge else P2)
+    for x in range(1, w - 1):
+        put(im, x, 1, P1)
+        put(im, x, h - 2, P3)
+    for (x, y) in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        put(im, x, y, (0, 0, 0, 0))
+    return im
+
+
+def coin_plate_pieces():
+    """Left end (15), middle (6) and right end (3) of the plate, cut from one."""
+    full = paint_coin_plate(15 + 6 + 3)
+    return (full.crop((0, 0, 15, COIN_PLATE_H)), full.crop((15, 0, 21, COIN_PLATE_H)),
+            full.crop((21, 0, 24, COIN_PLATE_H)))
+
+
 def write_hud():
     import json
     FONT.mkdir(parents=True, exist_ok=True)
@@ -596,12 +648,19 @@ def write_hud():
     paint_hud_badge().save(FONT_TEX / "hud_badge.png")
     paint_hud_bar(HP_W, HP_H).save(FONT_TEX / "hud_hp_bar.png")
     paint_hud_bar(XP_W, XP_H).save(FONT_TEX / "hud_xp_bar.png")
+    paint_hud_coin().save(FONT_TEX / "hud_coin.png")
+    for part, im in zip(("left", "mid", "right"), coin_plate_pieces()):
+        im.save(FONT_TEX / f"hud_coin_plate_{part}.png")
     # ascent 7 puts every glyph's top on the title line's top, like the text
     hud = {"providers": [
         {"type": "bitmap", "file": "dq:font/hud_frame.png", "height": 32, "ascent": 7, "chars": ["f"]},
         {"type": "bitmap", "file": "dq:font/hud_badge.png", "height": 11, "ascent": 7, "chars": ["b"]},
         {"type": "bitmap", "file": "dq:font/hud_hp_bar.png", "height": HP_H, "ascent": 7, "chars": ["h"]},
         {"type": "bitmap", "file": "dq:font/hud_xp_bar.png", "height": XP_H, "ascent": 7, "chars": ["x"]},
+        {"type": "bitmap", "file": "dq:font/hud_coin.png", "height": 8, "ascent": 7, "chars": ["c"]},
+        {"type": "bitmap", "file": "dq:font/hud_coin_plate_left.png", "height": COIN_PLATE_H, "ascent": 7, "chars": ["["]},
+        {"type": "bitmap", "file": "dq:font/hud_coin_plate_mid.png", "height": COIN_PLATE_H, "ascent": 7, "chars": ["="]},
+        {"type": "bitmap", "file": "dq:font/hud_coin_plate_right.png", "height": COIN_PLATE_H, "ascent": 7, "chars": ["]"]},
     ]}
     (FONT / "hud.json").write_text(json.dumps(hud, indent=2) + "\n")
     # spaces, one per bit: "1".."8" = -1 .. -128 px, "a".."h" = +1 .. +128 px
@@ -644,7 +703,7 @@ def preview_hud(out_dir, assets):
             if any(font.getpixel((gx + dx, gy + dy))[3] for dy in range(8)):
                 w = dx + 1
         widths.append(w if o != 32 else 3)
-    c = Image.new("RGBA", (138, 44), (120, 160, 220, 255))
+    c = Image.new("RGBA", (138, 56), (120, 160, 220, 255))
     ox, oy = 3, 3
 
     def text(s, x, y, pal):
@@ -674,6 +733,22 @@ def preview_hud(out_dir, assets):
     text("EXP", ox + 34 + 3, oy + 27, 0)
     v = "120 / 519"
     text(v, ox + 34 + XP_W - 6 - (width(v) - 1), oy + 27, 0)
+    coin = paint_hud_coin()
+    sh = Image.new("RGBA", coin.size, (0, 0, 0, 0))
+    for y in range(8):
+        for x in range(8):
+            r, g, b, a = coin.getpixel((x, y))
+            if a:
+                sh.putpixel((x, y), (r // 4, g // 4, b // 4, 255))
+    v = "1250"
+    left, mid, right = coin_plate_pieces()
+    x = ox + 34
+    for piece in [left] + [mid] * len(v) + [right]:
+        c.alpha_composite(piece, (x, oy + 37))
+        x += piece.width
+    c.alpha_composite(sh, (ox + 38, oy + 40))
+    c.alpha_composite(coin, (ox + 37, oy + 39))
+    text(v, ox + 37 + 12, oy + 39, 1)
     c.resize((c.width * 4, c.height * 4), Image.NEAREST).save(out_dir / "hud_x4.png")
 
 

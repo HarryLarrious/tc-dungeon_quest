@@ -122,6 +122,8 @@ playerevent command {
         panelCommand();
     } else if (event.commandEquals("xp", checkMode="Check beginning")) {
         xpCommand();
+    } else if (event.commandEquals("coins", checkMode="Check beginning")) {
+        coinsCommand();
     } else if (event.commandEquals("levelreset")) {
         levelResetCommand();
     } else if (event.commandEquals("model", checkMode="Check beginning")) {

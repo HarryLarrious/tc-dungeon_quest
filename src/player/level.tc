@@ -8,8 +8,11 @@
 // shows level, health and xp (src/ui/hud.tc); both are refreshed here
 // whenever something changes.
 //
+// Coins are the player's currency, shown under the HUD's bars.
+//
 //   @xp <amount>     gain xp (testing)
 //   @levelreset      back to level 1 with no xp, points or stats
+//   @coins <amount>  gain coins, or lose them with a negative amount (testing)
 
 declare saved "level %uuid": num;
 declare saved "xp %uuid": num;
@@ -17,6 +20,7 @@ declare saved "points %uuid": num;
 declare saved "spell %uuid": num;
 declare saved "physical %uuid": num;
 declare saved "stamina %uuid": num;
+declare saved "coins %uuid": num;
 
 /** Xp needed to go from `level` to the next level. */
 function xpNeeded(level: num): num {
@@ -93,6 +97,22 @@ function xpCommand() {
         amount = num.parse(args[args.len()] as str);
     }
     gainXp(amount);
+}
+
+/** Add `amount` coins (negative to take them; never below 0). */
+function addCoins(amount: num) {
+    saved "coins %uuid" = num.max(0, saved "coins %uuid" + amount);
+    updateHud();
+}
+
+/** Body of @coins <amount>. */
+function coinsCommand() {
+    line args: list = event.commandArguments;
+    line amount = 0;
+    if (args.len() > 0) {
+        amount = num.parse(args[args.len()] as str);
+    }
+    addCoins(amount);
 }
 
 /** Body of @levelreset. */

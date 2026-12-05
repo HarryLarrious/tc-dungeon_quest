@@ -5,7 +5,7 @@ gameevent startup {
     // Hardcoded because DF blocks URLs typed in chat.
     global "captureUrl" = "https://capture.harrylarrious.com";
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by GitHub.
-    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=9da70a6cc553";
+    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=c386d3c5a080";
 }
 
 // Runs each time a player joins: spawn + reset per-round state.
