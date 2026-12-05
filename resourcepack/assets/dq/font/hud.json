@@ -2,17 +2,26 @@
   "providers": [
     {
       "type": "bitmap",
-      "file": "dq:font/hud_plate.png",
-      "height": 35,
+      "file": "dq:font/hud_frame.png",
+      "height": 32,
       "ascent": 7,
       "chars": [
-        "p"
+        "f"
       ]
     },
     {
       "type": "bitmap",
-      "file": "dq:font/hud_heart.png",
-      "height": 8,
+      "file": "dq:font/hud_badge.png",
+      "height": 11,
+      "ascent": 7,
+      "chars": [
+        "b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "dq:font/hud_hp_bar.png",
+      "height": 13,
       "ascent": 7,
       "chars": [
         "h"
@@ -20,8 +29,8 @@
     },
     {
       "type": "bitmap",
-      "file": "dq:font/hud_xp.png",
-      "height": 8,
+      "file": "dq:font/hud_xp_bar.png",
+      "height": 11,
       "ascent": 7,
       "chars": [
         "x"

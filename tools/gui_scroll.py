@@ -499,84 +499,90 @@ def shade_field(field, n):
     return out
 
 
-# ---------- top-left HUD (font dq:hud, dq:space; shader core/text.vsh) ----------
+# ---------- top-left HUD (fonts dq:hud, dq:space; shaders core/text.vsh/fsh) ----------
 #
-# The HUD is the title of a boss bar, built by the plot code (src/ui/hud.tc)
-# as MiniMessage. Each piece of it (plate, head, three lines) is followed by
-# a negative space as wide as the piece, so every piece starts at the centre
-# of the screen and the title's width is 0. Each piece is coloured
-# #FD<seg><pal>FB (shadow #FC<seg><pal>FB): core/text.vsh spots those
-# colours, moves the piece to its place in the top-left corner and recolours
-# it with palette entry <pal>. The boss bar itself (white) is blank.
+# The HUD is drawn from boss bar titles built by the plot code (src/ui/hud.tc)
+# as MiniMessage. Boss bar 1 holds the portrait, level badge and both bars;
+# each piece is followed by a negative space as wide as the piece, so every
+# piece starts at the centre of the screen and the title is 0 wide. Boss bar 2
+# holds only the player's name (its width can't be known server-side), which
+# the shader centres over the bars. Both boss bars are white, and the white
+# boss bar sprites are blank.
+#
+# Pieces are told apart by colour; core/text.vsh moves each to its place:
+#   #FD<seg><pal>FB   text/glyph piece `seg`, drawn in palette colour `pal`
+#   #FC<seg><pal>FB   its shadow
+#   #FA<bar>0<fill>   bar `bar` (0 health, 1 xp), filled fill/255 of the way
+# A bar texture is ink (kept as drawn) and grey (the bar's body): core/text.fsh
+# paints grey texels the bar's colour where filled and dark paper where not,
+# scaled by the grey (200 = the colour itself; lighter = highlight).
 #
 # Layout, in GUI pixels from the HUD's corner:
-#   plate  (0, 0)  124 x 35       head  (5, 5)  8 x 8 drawn at 3x = 24 x 24
-#   line 1 (34, 5)  "Level N"     line 2 (34, 14) heart  health / max
-#   line 3 (34, 23) orb  xp / needed
+#   frame (0, 0) 32 x 32, head (4, 4) 8 x 8 at 3x, level badge (0, 22) 16 x 11
+#   name centred on x 82, top 1;   health bar (34, 11) 96 x 13;   xp bar (34, 25) 88 x 11
+#   health text (37, 14);  xp text (37, 27)
 
-HUD_W, HUD_H = 124, 35
 FONT = ROOT / "resourcepack/assets/dq/font"
 FONT_TEX = ROOT / "resourcepack/assets/dq/textures/font"
-
-HUD_ICONS = {
-    # heart: lit upper-left lobe, shading down the right into the point
-    "heart": ("""
-.oo.oo.
-ow2o22o
-o22223o
-o22233o
-.o233o.
-..o3o..
-...o...
-""", {"o": (60, 12, 14), "w": (255, 214, 206), "2": (232, 70, 62), "3": (150, 28, 30)}),
-    # experience orb: round, a bright glint top-left, darker underside
-    "xp": ("""
-..ooo..
-.ow12o.
-ow1222o
-o12223o
-o22233o
-.o233o.
-..ooo..
-""", {"o": (24, 60, 20), "w": (236, 255, 210), "1": (170, 240, 110), "2": (98, 196, 60), "3": (48, 124, 34)}),
-}
+HP_W, HP_H = 96, 13
+XP_W, XP_H = 88, 11
+BAR_GREY = {"hi": 236, "body": 200, "low": 156}
 
 
-def paint_hud_icon(name):
-    art, pal = HUD_ICONS[name]
-    rows = art.strip("\n").split("\n")
-    im = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
-    for y, row in enumerate(rows):
-        for x, ch in enumerate(row):
-            if ch != ".":
-                im.putpixel((x, y), pal[ch] + (255,))
+def paint_hud_frame():
+    """Portrait card: paper with an ink rim and an inked ring round the head,
+    shaded inside the ring's top and left so the face sits in a recess."""
+    im = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    for y in range(32):
+        for x in range(32):
+            edge = x in (0, 31) or y in (0, 31)
+            put(im, x, y, INK2 if edge else P2)
+    for x in range(1, 31):
+        put(im, x, 1, P1)                          # lit top
+        put(im, x, 30, P3)                         # shaded bottom
+    for (x, y) in ((0, 0), (31, 0), (0, 31), (31, 31)):
+        put(im, x, y, (0, 0, 0, 0))
+    for i in range(3, 29):                         # ring round the head (4..27)
+        for (x, y) in ((i, 3), (i, 28), (3, i), (28, i)):
+            put(im, x, y, INK)
     return im
 
 
-def paint_hud_plate():
-    """The card behind the HUD, in the panel card's style, with an inked frame
-    round the head so the face reads as a portrait set into the card."""
-    im = Image.new("RGBA", (HUD_W, HUD_H), (0, 0, 0, 0))
-    for y in range(HUD_H):
-        for x in range(HUD_W):
-            edge = x in (0, HUD_W - 1) or y in (0, HUD_H - 1)
-            put(im, x, y, INK2 if edge else P2)
-    for x in range(1, HUD_W - 1):
-        put(im, x, 1, P1)                          # lit top edge
-    for x in range(1, HUD_W - 1):
-        put(im, x, HUD_H - 2, P3)                  # shaded bottom edge
-    for (x, y) in ((0, 0), (HUD_W - 1, 0), (0, HUD_H - 1), (HUD_W - 1, HUD_H - 1)):
-        put(im, x, y, (0, 0, 0, 0))                # rounded corners
-    # portrait frame round the head (head at 5..28)
-    for i in range(4, 30):
-        for (x, y) in ((i, 4), (i, 29), (4, i), (29, i)):
+def paint_hud_badge():
+    """Level badge: a dark ink tab with a worn light edge along its top."""
+    w, h = 16, 11
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    for y in range(h):
+        for x in range(w):
+            edge = x in (0, w - 1) or y in (0, h - 1)
+            put(im, x, y, INK if edge else (74, 52, 32))
+    for x in range(1, w - 1):
+        put(im, x, 1, (104, 78, 50))               # worn top edge catches light
+    for (x, y) in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        put(im, x, y, (0, 0, 0, 0))
+    return im
+
+
+def paint_hud_bar(w, h):
+    """A ribbon: square end at the portrait, swallowtail notch at the right.
+    Ink outline; the body is grey (lit top row, shaded bottom row)."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    mid = (h - 1) / 2
+    depth = 3
+
+    def right(y):                                  # last column of the ribbon on row y
+        return w - 1 - max(0, depth - int(abs(y - mid) + 0.5) + 1) if abs(y - mid) < depth else w - 1
+
+    for y in range(h):
+        r = right(y)
+        for x in range(0, r + 1):
+            g = BAR_GREY["hi"] if y == 1 else BAR_GREY["low"] if y == h - 2 else BAR_GREY["body"]
+            put(im, x, y, (g, g, g))
+    # ink outline: every body pixel with an empty or off-image neighbour
+    body = {(x, y) for y in range(h) for x in range(w) if im.getpixel((x, y))[3]}
+    for (x, y) in body:
+        if any((x + dx, y + dy) not in body for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
             put(im, x, y, INK)
-    for i in range(5, 30):
-        put(im, 30, i, P3)                         # frame casts a shade right
-        put(im, i, 30, P3)                         # and down
-    # quill rule between the portrait and the lines, heavier where it starts
-    for y in range(6, 29):
-        put(im, 32, y, INK2 if y < 10 else INK3)
     return im
 
 
@@ -584,32 +590,51 @@ def write_hud():
     import json
     FONT.mkdir(parents=True, exist_ok=True)
     FONT_TEX.mkdir(parents=True, exist_ok=True)
-    paint_hud_plate().save(FONT_TEX / "hud_plate.png")
-    for name in HUD_ICONS:
-        paint_hud_icon(name).save(FONT_TEX / f"hud_{name}.png")
-    # ascent 7 puts every glyph's top on the line's top, like the text
+    for f in FONT_TEX.glob("hud_*.png"):
+        f.unlink()                                 # drop pieces from older layouts
+    paint_hud_frame().save(FONT_TEX / "hud_frame.png")
+    paint_hud_badge().save(FONT_TEX / "hud_badge.png")
+    paint_hud_bar(HP_W, HP_H).save(FONT_TEX / "hud_hp_bar.png")
+    paint_hud_bar(XP_W, XP_H).save(FONT_TEX / "hud_xp_bar.png")
+    # ascent 7 puts every glyph's top on the title line's top, like the text
     hud = {"providers": [
-        {"type": "bitmap", "file": "dq:font/hud_plate.png", "height": HUD_H, "ascent": 7, "chars": ["p"]},
-        {"type": "bitmap", "file": "dq:font/hud_heart.png", "height": 8, "ascent": 7, "chars": ["h"]},
-        {"type": "bitmap", "file": "dq:font/hud_xp.png", "height": 8, "ascent": 7, "chars": ["x"]},
+        {"type": "bitmap", "file": "dq:font/hud_frame.png", "height": 32, "ascent": 7, "chars": ["f"]},
+        {"type": "bitmap", "file": "dq:font/hud_badge.png", "height": 11, "ascent": 7, "chars": ["b"]},
+        {"type": "bitmap", "file": "dq:font/hud_hp_bar.png", "height": HP_H, "ascent": 7, "chars": ["h"]},
+        {"type": "bitmap", "file": "dq:font/hud_xp_bar.png", "height": XP_H, "ascent": 7, "chars": ["x"]},
     ]}
     (FONT / "hud.json").write_text(json.dumps(hud, indent=2) + "\n")
-    # negative spaces, one per bit: 1 2 4 8 16 32 64 128 px
-    space = {"providers": [{"type": "space", "advances": {
-        c: -(1 << i) for i, c in enumerate("12345678")}}]}
-    (FONT / "space.json").write_text(json.dumps(space, indent=2) + "\n")
+    # spaces, one per bit: "1".."8" = -1 .. -128 px, "a".."h" = +1 .. +128 px
+    adv = {c: -(1 << i) for i, c in enumerate("12345678")}
+    adv.update({c: 1 << i for i, c in enumerate("abcdefgh")})
+    (FONT / "space.json").write_text(json.dumps({"providers": [{"type": "space", "advances": adv}]}, indent=2) + "\n")
     for part in ("white_background", "white_progress"):
         out = PACK / f"textures/gui/sprites/boss_bar/{part}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGBA", (182, 5), (0, 0, 0, 0)).save(out)
 
 
-HUD_PALETTE = [(1.0, 1.0, 1.0), (1.0, 0.82, 0.32), (1.0, 0.40, 0.36), (0.50, 0.95, 0.38),
-               (0.78, 0.72, 0.62), (0.98, 0.94, 0.84)]
+HUD_PALETTE = [(1.0, 1.0, 1.0), (1.0, 0.84, 0.30)]   # 0 white, 1 gold
+BAR_COLOURS = [(15, 153, 22), (148, 108, 153)]       # health #0F9916, xp #946C99
+BAR_EMPTY = (102, 75, 45)                            # dark paper #664B2D
+
+
+def shade_bar(bar, colour, fill):
+    """What core/text.fsh draws for a bar texture filled `fill` (0..1)."""
+    out = bar.copy()
+    w = bar.width
+    for y in range(bar.height):
+        for x in range(w):
+            r, g, b, a = bar.getpixel((x, y))
+            if a and r == g == b:
+                base = colour if (fill >= 1 or x < 1 + fill * (w - 5)) else BAR_EMPTY
+                k = r / 200
+                out.putpixel((x, y), tuple(min(255, round(c * k)) for c in base) + (255,))
+    return out
 
 
 def preview_hud(out_dir, assets):
-    """The HUD as core/text.vsh places it, at 4x, on a sky-coloured backdrop."""
+    """The HUD as the shaders draw it, at 4x, on a sky-coloured backdrop."""
     font = Image.open(assets / "textures/font/ascii.png").convert("RGBA")
     widths = []
     for o in range(256):
@@ -619,29 +644,36 @@ def preview_hud(out_dir, assets):
             if any(font.getpixel((gx + dx, gy + dy))[3] for dy in range(8)):
                 w = dx + 1
         widths.append(w if o != 32 else 3)
-    c = Image.new("RGBA", (HUD_W + 6, HUD_H + 6), (120, 160, 220, 255))
+    c = Image.new("RGBA", (138, 44), (120, 160, 220, 255))
     ox, oy = 3, 3
-    c.alpha_composite(paint_hud_plate(), (ox, oy))
-    skin = Image.open(assets / "textures/entity/player/wide/steve.png").convert("RGBA")
-    face = skin.crop((8, 8, 16, 16))
-    face.alpha_composite(skin.crop((40, 8, 48, 16)))
-    c.alpha_composite(face.resize((24, 24), Image.NEAREST), (ox + 5, oy + 5))
 
     def text(s, x, y, pal):
         col = tuple(round(v * 255) for v in HUD_PALETTE[pal])
         sh = tuple(round(v * 64) for v in HUD_PALETTE[pal])
         mc_text(c, font, widths, s, x + 1, y + 1, sh)
         mc_text(c, font, widths, s, x, y, col)
-        return x + sum(widths[ord(ch)] + 1 for ch in s)
 
-    def icon(name, x, y):
-        c.alpha_composite(paint_hud_icon(name), (x, y))
-        return x + 8
+    def width(s):
+        return sum(widths[ord(ch)] + 1 for ch in s)
 
-    x0 = ox + 34
-    x = text("Level ", x0, oy + 5, 5); text("12", x, oy + 5, 1)
-    x = icon("heart", x0, oy + 14) + 4; x = text("18", x, oy + 14, 2); x = text(" / ", x, oy + 14, 4); text("20", x, oy + 14, 2)
-    x = icon("xp", x0, oy + 23) + 4; x = text("1250", x, oy + 23, 3); x = text(" / ", x, oy + 23, 4); text("4605", x, oy + 23, 3)
+    c.alpha_composite(paint_hud_frame(), (ox, oy))
+    skin = Image.open(assets / "textures/entity/player/wide/steve.png").convert("RGBA")
+    face = skin.crop((8, 8, 16, 16))
+    face.alpha_composite(skin.crop((40, 8, 48, 16)))
+    c.alpha_composite(face.resize((24, 24), Image.NEAREST), (ox + 4, oy + 4))
+    c.alpha_composite(paint_hud_badge(), (ox, oy + 22))
+    lvl = "12"
+    text(lvl, ox + (16 - (width(lvl) - 1)) // 2, oy + 24, 1)
+    name = "Steve"
+    text(name, ox + 82 - width(name) // 2, oy + 1, 1)
+    c.alpha_composite(shade_bar(paint_hud_bar(HP_W, HP_H), BAR_COLOURS[0], 18 / 20), (ox + 34, oy + 11))
+    c.alpha_composite(shade_bar(paint_hud_bar(XP_W, XP_H), BAR_COLOURS[1], 120 / 519), (ox + 34, oy + 25))
+    text("HP", ox + 34 + 3, oy + 14, 0)
+    v = "18 / 20"
+    text(v, ox + 34 + HP_W - 6 - (width(v) - 1), oy + 14, 0)
+    text("EXP", ox + 34 + 3, oy + 27, 0)
+    v = "120 / 519"
+    text(v, ox + 34 + XP_W - 6 - (width(v) - 1), oy + 27, 0)
     c.resize((c.width * 4, c.height * 4), Image.NEAREST).save(out_dir / "hud_x4.png")
 
 

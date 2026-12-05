@@ -1,58 +1,84 @@
-// Top-left HUD: the player's head, level, health and xp on a card.
+// Top-left HUD: the player's head with a level badge, their name, a health
+// bar and an xp bar (filled bars with the values written in them).
 //
-// It is the title of boss bar 1 (the bar itself is blank in the pack). The
-// title is MiniMessage, parsed at run time so <head:...> works. It is made of
-// pieces (plate, head, three lines); each piece is followed by a negative
-// space as wide as the piece, so every piece starts at the same spot and the
-// pack's core/text shader can move each one to its place in the corner. A
-// piece's colour #FD<seg><pal>FB tells the shader which piece it is (seg)
-// and what colour to draw it (pal); its shadow is #FC<seg><pal>FB.
+// It is drawn from boss bar titles (the bars themselves are blank in the
+// pack), written as MiniMessage and parsed at run time so <head:...> works.
+// Boss bar 1 holds the portrait, badge, level and both bars: each piece is
+// followed by a negative space as wide as the piece, so every piece starts at
+// the same spot and the pack's core/text shader can move each one to its
+// place in the corner. Boss bar 2 holds only the name, whose width can't be
+// known here; the shader centres it over the bars. A piece's colour tells the
+// shader what it is:
+//   #FD<seg><pal>FB  piece seg, palette pal (shadow #FC<seg><pal>FB)
+//   #FA<bar>0<fill>  bar 0 (health) or 1 (xp), filled fill/255
 //
-// Widths (default font): digits and "/" 6, space 4, "Level" 27; HUD font:
-// plate 125, icons 8; head 8. See tools/gui_scroll.py for the layout.
+// Widths (default font): "H", "P", "E", "X", digits and "/" 6, space 4.
+// HUD font glyphs: frame 33, head 8, badge 17, health bar 97, xp bar 89.
+// Layout and pictures: tools/gui_scroll.py.
 
-/** "#RRGGBB" for piece `seg`, palette entry `pal` (shadow: the shadow colour). */
-function hudHex(seg: num, pal: num, shadow: num): str {
+/** Two hex digits for 0..255. */
+function hex2(n: num): str {
     line hex = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
-    line r: str = "FD";
-    if (shadow == 1) {
-        r = "FC";
-    }
-    return "#" + r + (hex[seg + 1] as str) + (hex[pal + 1] as str) + "FB";
+    line v = num.clamp(num.floor(n), 0, 255);
+    return (hex[num.floor(v / 16) + 1] as str) + (hex[v % 16 + 1] as str);
 }
 
-/** `content` coloured as piece `seg`, palette `pal`, with the matching shadow. */
+/** `content` as piece `seg` in palette `pal`, with the matching shadow. */
 function hudSpan(seg: num, pal: num, content: str): str {
-    return "<" + hudHex(seg, pal, 0) + "><shadow:" + hudHex(seg, pal, 1) + "FF>" + content + "<reset>";
+    line g: str = hex2(seg * 16 + pal);
+    return "<#FD" + g + "FB><shadow:#FC" + g + "FBFF>" + content + "<reset>";
 }
 
-/** A negative space `w` pixels wide (font dq:space: "1".."8" = -1, -2, .. -128). */
-function hudGap(w: num): str {
-    line chars = ["8", "7", "6", "5", "4", "3", "2", "1"];
+/** A glyph of font dq:hud drawn as it is (no shadow), coloured `colour`. */
+function hudGlyph(colour: str, glyph: str): str {
+    return "<" + colour + "><shadow:#00000000><font:dq:hud>" + glyph + "<reset>";
+}
+
+/** A space `n` pixels wide, negative to move back (font dq:space: "a".."h" =
+    +1 .. +128, "1".."8" = -1 .. -128). */
+function hudSpace(n: num): str {
+    line plus = ["h", "g", "f", "e", "d", "c", "b", "a"];
+    line minus = ["8", "7", "6", "5", "4", "3", "2", "1"];
     line sizes = [128, 64, 32, 16, 8, 4, 2, 1];
-    line left = w;
+    line left = num.abs(n);
     line out: str = "";
     repeat (line i to 8) {
         line size = sizes[i] as num;
         while (left >= size) {
-            out = out + (chars[i] as str);
+            if (n > 0) {
+                out = out + (plus[i] as str);
+            } else {
+                out = out + (minus[i] as str);
+            }
             left -= size;
         }
     }
-    return "<font:dq:space>" + out + "<reset>";
+    return "<font:dq:space>" + out + "</font>";
 }
 
-/** Width in pixels of a whole number's digits. */
+/** Width in pixels of a whole number's digits (advance, with the 1 px gap). */
 function digitsWidth(n: num): num {
     line s: str = "" + n;
     return 6 * s.len();
 }
 
-/** "<icon> a / b" line for piece `seg` in palette `pal`, followed by its gap. */
-function hudPair(seg: num, pal: num, icon: str, a: num, b: num): str {
-    line out: str = hudSpan(seg, 0, "<font:dq:hud>" + icon + "</font> ");
-    out = out + hudSpan(seg, pal, "" + a) + hudSpan(seg, 4, " / ") + hudSpan(seg, pal, "" + b);
-    return out + hudGap(8 + 4 + digitsWidth(a) + 14 + digitsWidth(b));
+/** A bar's text piece: `label` at the left, "a / b" right-aligned before the
+    notch, then a space back to the start. */
+function barText(seg: num, barWidth: num, label: str, labelWidth: num, a: num, b: num): str {
+    line valueWidth = digitsWidth(a) + 14 + digitsWidth(b);
+    line total = barWidth - 5;                       // right edge of the value: 6 px before the end
+    line gap = total - 3 - labelWidth - valueWidth;
+    line body: str = hudSpace(3) + label + hudSpace(gap) + a + " / " + b;
+    return hudSpan(seg, 0, body) + hudSpace(0 - total);
+}
+
+/** Bar `bar` (0 health, 1 xp) filled `part` of `whole`, then a space back. */
+function hudBar(bar: num, glyph: str, width: num, part: num, whole: num): str {
+    line fill = 255;
+    if (whole > 0) {
+        fill = num.clamp(num.floor(255 * part / whole), 0, 255);
+    }
+    return hudGlyph("#FA" + hex2(bar * 16) + hex2(fill), glyph) + hudSpace(0 - width);
 }
 
 /** Rebuild the HUD from the player's current values. */
@@ -63,13 +89,18 @@ function updateHud() {
     line hp = num.round(default.health, mode="Ceiling");
     line maxHp = num.round(default.maxHealth, mode="Ceiling");
 
-    // plate and head draw as they are (no shadow)
-    line raw: str = "<#FD00FB><shadow:#00000000><font:dq:hud>p<reset>" + hudGap(125);
-    raw = raw + "<#FD10FB><shadow:#00000000><head:%default><reset>" + hudGap(8);
-    raw = raw + hudSpan(2, 5, "Level ") + hudSpan(2, 1, "" + lvl) + hudGap(27 + 4 + digitsWidth(lvl));
-    raw = raw + hudPair(3, 2, "h", hp, maxHp);
-    raw = raw + hudPair(4, 3, "x", xp, need);
+    // portrait: frame, head (drawn 3x by the shader), level badge and number
+    line raw: str = hudGlyph("#FD00FB", "f") + hudSpace(-33);
+    raw = raw + "<#FD10FB><shadow:#00000000><head:%default><reset>" + hudSpace(-8);
+    raw = raw + hudGlyph("#FD20FB", "b") + hudSpace(-17);
+    line lvlWidth = digitsWidth(lvl);
+    line lvlPad = num.floor((17 - lvlWidth) / 2);   // centre the digits on the 16 px badge
+    raw = raw + hudSpan(3, 1, hudSpace(lvlPad) + lvl) + hudSpace(0 - lvlPad - lvlWidth);
+    // bars, then their text on top
+    raw = raw + hudBar(0, "h", 97, hp, maxHp) + hudBar(1, "x", 89, xp, need);
+    raw = raw + barText(4, 96, "HP", 12, hp, maxHp) + barText(5, 88, "EXP", 18, xp, need);
+    default.setBossBar(txt.parseExpression(raw, allowed="Full"), 0, 1, 1, color="White");
 
-    line title: txt = txt.parseExpression(raw, allowed="Full");
-    default.setBossBar(title, 0, 1, color="White");
+    // the name, alone in boss bar 2 (gold)
+    default.setBossBar(txt.parseExpression("<#FD61FB><shadow:#FC61FBFF>%default", allowed="Full"), 0, 1, 2, color="White");
 }
