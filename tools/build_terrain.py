@@ -746,9 +746,11 @@ for z in range(D):
             r = min(r, g0 + 2.6 * max(0.0, inside + 8))
         r = min(r, g0 + 2.2 * max(0.0, wet_d[i] - 9))
         g = g0 if m_old > 0.5 else float(height[i])
-        k = 13.0                                            # soft join: an apron where rock meets ground
-        dd = abs(g - r)
-        h = max(g, r) + ((k - dd) ** 2 / (4 * k) if dd < k and r > g - k else 0.0)
+        # soft join: the ground is left exactly as it is until the rock rises
+        # above it, then curves up into the slope (an apron, never a bump)
+        k = 13.0
+        t = r - g
+        h = g if t <= 0 else g + t * t / (2 * k) if t < k else r - k / 2
         if 150 < x < 180 and 36 < z < 66:                   # rock over the ledge cave's chamber
             h = max(h, 101 - 0.9 * max(0.0, math.hypot(x - 163, z - 51) - 10))
         h = min(h, max(g0, TOWER_L + 2.4 * max(0.0, math.hypot(x - TOWER[0], z - TOWER[1]) - 16)))   # room for the tower
@@ -1179,7 +1181,10 @@ DIRT_PATH = block("dirt_path")
 PATH_STEP = block("mud_brick_slab|type=bottom,waterlogged=false")
 PATH_A = (TOWER[0] - 15, TOWER[1])                          # where the tower's own path ends
 PATH_B = (153, 150)                                         # east edge of the statue plaza
-path_pts = []
+PATH_T = (TOWER[0] - 8, TOWER[1])                           # edge of the tower's flat ground, at its door path
+# straight down the tower's door path first, so the climb off the tower's
+# ground is graded too and meets the door path level
+path_pts = [(PATH_T[0] - k * 0.5, PATH_T[1]) for k in range(int((PATH_T[0] - PATH_A[0]) * 2))]
 _n = int(math.hypot(PATH_B[0] - PATH_A[0], PATH_B[1] - PATH_A[1]) * 2)
 _ux, _uz = (PATH_B[0] - PATH_A[0]) / _n, (PATH_B[1] - PATH_A[1]) / _n
 _L = math.hypot(_ux, _uz)
@@ -1227,20 +1232,60 @@ for (px, pz) in path_pts:
 n_path = 0
 path_cells = [i for i, d in path_dist.items()
               if not water_top[i] and d <= 1.6 + (h2(i % W, i // W, seed + 441) - 0.5) * 0.9]
-# fill dips so neighbouring path blocks never differ by more than one: every
-# climb is then a single half-step (raised columns are filled with dirt)
+# grade the path: its walking height (in half blocks) may change by at most one
+# half-step between neighbouring path blocks, so every climb is a slab then a
+# block, never a full step. Bumps are cut through and dips filled, half from
+# each side: the average of the lowest cut-only and highest fill-only grades.
+# The ends stay at the ground they meet (plaza, tower path, training yard).
 cell_set = set(path_cells)
+NB4 = (-1, 1, -W, W)
+ends = [PATH_T, PATH_B, TRAIN_WP[0], TRAIN_WP[-1]]
+pins = {i for i in path_cells if min(math.hypot(i % W - ex, i // W - ez) for ex, ez in ends) <= 2.5}
+T = {i: 2 * height[i] for i in path_cells}
+
+
+def envelope(sign):
+    """sign -1: the highest grade that never rises above the ground (cutting);
+    sign +1: the lowest that never sinks below it (filling)."""
+    e = dict(T)
+    changed = True
+    while changed:
+        changed = False
+        for i in path_cells:
+            for j in NB4:
+                k = i + j
+                if k in e and (e[k] - e[i]) * sign > 1:
+                    e[k] = e[i] + sign
+                    changed = True
+    return e
+
+
+cut, fill = envelope(-1), envelope(1)
+G = {i: (cut[i] + fill[i]) // 2 for i in path_cells}
+for i in pins:
+    G[i] = T[i]
 changed = True
-while changed:
+while changed:                                              # ease away from the pinned ends
     changed = False
     for i in path_cells:
-        hi = max((height[j] for j in (i - 1, i + 1, i - W, i + W) if j in cell_set), default=height[i])
-        if hi - height[i] > 1:
-            x, z = i % W, i // W
-            for y in range(height[i] + 1, hi):
-                put(x, y, z, DIRT)
-            height[i] = hi - 1
-            changed = True
+        for j in NB4:
+            k = i + j
+            if k in G and abs(G[k] - G[i]) > 1:
+                fixed = i in pins or (k not in pins and abs(G[i] - T[i]) <= abs(G[k] - T[k]))
+                a_, b_ = (i, k) if fixed else (k, i)
+                G[b_] = G[a_] + (1 if G[b_] > G[a_] else -1)
+                changed = True
+path_half = set()                                           # path blocks that carry a half-step slab
+for i in path_cells:
+    x, z = i % W, i // W
+    h_new = G[i] // 2
+    for y in range(height[i] + 1, h_new + 1):               # fill under a raised stretch
+        put(x, y, z, DIRT)
+    for y in range(h_new + 1, height[i] + 1):               # cut a lowered one
+        put(x, y, z, AIR)
+    height[i] = h_new
+    if G[i] % 2:
+        path_half.add(i)
 for i in path_cells:
     x, z = i % W, i // W
     h = height[i]
@@ -1249,15 +1294,18 @@ for i in path_cells:
     tops[i] = DIRT_PATH                                     # keeps slabs, plants and scatter off it
     for y in range(h + 1, h + 4):                           # clear plants / slabs above
         put(x, y, z, AIR)
-    n_path += 1
-# half-steps where the path climbs a block
-for i, d in path_dist.items():
-    if tops[i] != DIRT_PATH:
-        continue
-    x, z = i % W, i // W
-    h = height[i]
-    if any(0 <= j < W * D and tops[j] == DIRT_PATH and height[j] == h + 1 for j in (i - 1, i + 1, i - W, i + W)):
+    if i in path_half:
         put(x, h + 1, z, PATH_STEP)
+    n_path += 1
+# the ground beside a cutting slopes down to it instead of standing as a wall
+for i in path_cells:
+    for j in NB4:
+        k = i + j
+        if 0 <= k < W * D and k not in cell_set and not water_top[k] and height[k] > height[i] + 2:
+            x, z = k % W, k // W
+            for y in range(height[i] + 3, height[k] + 1):
+                put(x, y, z, AIR)
+            height[k] = height[i] + 2
 print(f"footpaths (tower -> statue, plaza -> training yard): {n_path} columns")
 
 
@@ -2545,7 +2593,7 @@ for k0 in list(leaf_idx):
 print(f"removed {n_stray} stray leaf blocks")
 
 # footpath finishing pass (after trees, scatter and the tower): headroom under
-# the canopy, and a half-step on every one-block climb so it walks without jumping
+# the canopy, and the half-steps again in case anything was built over them
 LEAF_IDS = set(LEAVES) | {AZALEA, AZALEA_FLOWER}
 for i in range(W * D):
     if tops[i] != DIRT_PATH:
@@ -2555,9 +2603,11 @@ for i in range(W * D):
     for y in range(h + 1, h + 4):
         if vat(x, y, z) in LEAF_IDS:
             put(x, y, z, AIR)
-    if any(0 <= j < W * D and tops[j] == DIRT_PATH and height[j] == h + 1 for j in (i - 1, i + 1, i - W, i + W)) \
-            and vat(x, h + 1, z) == AIR:
+    if i in path_half:
         put(x, h + 1, z, PATH_STEP)
+    elif i not in cell_set and vat(x, h + 1, z) == AIR and any(
+            0 <= j < W * D and tops[j] == DIRT_PATH and height[j] == h + 1 for j in (i - 1, i + 1, i - W, i + W)):
+        put(x, h + 1, z, PATH_STEP)                         # the tower's and the yard's own paths
 print(f"wizard tower at x={TOWER[0]}, z={TOWER[1]}, ground y={TOWER_L}, hat tip y~{TOWER_L + 47}")
 
 # ------------------------------------------------------------------ preview
