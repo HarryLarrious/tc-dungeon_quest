@@ -104,6 +104,37 @@ vec2 rigRemap(vec2 uv, int part) {
     return q / 64.0;
 }
 
+// Is camera-relative point p part of your own player body, seen in third
+// person? The game hides your body only from others (a disguise), so your
+// own client still draws it: in the inventory, where it should be, and in
+// the world, where the rig stands in for it. In third person your eyes sit on
+// the camera's centre line, up to 4 blocks ahead (closer when a wall is in
+// the way), so the body fills a vertical cylinder hanging from a point on that
+// line: 0.75 blocks around it, from 1.8 below the eyes to 0.45 above. (In
+// first person the game doesn't draw your body at all.)
+bool ownBody(vec3 p) {
+    vec3 fwd = -vec3(ModelViewMat[0][2], ModelViewMat[1][2], ModelViewMat[2][2]);
+    // eye distances along the centre line that put p's height in range
+    float lo = 0.2;
+    float hi = 4.05;
+    if (abs(fwd.y) > 0.001) {
+        float a = (p.y - 0.45) / fwd.y;
+        float b = (p.y + 1.8) / fwd.y;
+        lo = max(lo, min(a, b));
+        hi = min(hi, max(a, b));
+    } else if (p.y < -1.8 || p.y > 0.45) {
+        return false;
+    }
+    if (lo > hi) {
+        return false;
+    }
+    // the closest the centre line gets to p sideways, within that range
+    float f2 = dot(fwd.xz, fwd.xz);
+    float d = f2 > 0.000001 ? clamp(dot(p.xz, fwd.xz) / f2, lo, hi) : lo;
+    vec2 off = p.xz - fwd.xz * d;
+    return dot(off, off) < 0.75 * 0.75;
+}
+
 vec4 calculateFinalColor(vec4 color) {
     #ifndef NO_OVERLAY
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
@@ -135,8 +166,15 @@ void main() {
     // within 1.2 blocks of the camera's vertical line, from 2.4 below to 0.6
     // above it. In third person the camera is a few blocks away, so the
     // rig draws as usual.
-    if (rigView.w > 0.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
+    if (rigView.w > 0.5 && rigView.w < 1.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
         discard;
+    }
+    // your own player body (skin 64x64; cape, elytra and armor 64x32)
+    if (rigView.w > 1.5) {
+        ivec2 size = textureSize(Sampler0, 0);
+        if (size.x == 64 && (size.y == 64 || size.y == 32) && ownBody(rigView.xyz)) {
+            discard;
+        }
     }
     vec2 uv = texCoord0;
     if (uv.x > 1.5) {

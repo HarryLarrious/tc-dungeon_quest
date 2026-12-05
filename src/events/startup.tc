@@ -5,7 +5,7 @@ gameevent startup {
     // Hardcoded because DF blocks URLs typed in chat.
     global "captureUrl" = "https://capture.harrylarrious.com";
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by GitHub.
-    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=4ba6cb3ead54";
+    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=2691190bdeba";
 }
 
 // Runs each time a player joins: spawn + reset per-round state.
@@ -34,6 +34,6 @@ playerevent heal {
 playerevent respawn {
     wait(1);
     refreshPlayer();
-    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
+    hidePlayerBody();
     remountRig();
 }

@@ -1,7 +1,7 @@
 // Player rig: a 3D player model made of six item displays, each holding a
 // player head with the player's skin. Every player gets one: it rides the
-// player, who is made invisible, so it moves with them, and a loop turns it
-// with their body and swings its arms and legs as they walk.
+// player, whose own body is hidden (hidePlayerBody), so it moves with them,
+// and a loop turns it with their body and swings its arms and legs as they walk.
 //
 // The resource pack (resourcepack/) turns each head into a body part:
 //
@@ -13,8 +13,7 @@
 // head, k = 0, is moved down 1024 * 6 so the shader can find it too); the
 // pack's entity shader reads k back from that height, moves the part back up
 // and maps the matching body part of the skin onto the cube. It also hides
-// the head when the camera is inside it, so it doesn't block your view in
-// first person (the rest of the rig stays visible).
+// your own rig in first person, and your own player body in the world.
 //
 // A rig faces away from its display yaw, so its yaw is the body yaw + 180.
 // Limbs are posed with the display's left rotation, which
@@ -122,10 +121,21 @@ function playerRig(): list[str] {
     return [];
 }
 
-/** Make the player invisible and give them a fresh rig riding them. */
+/** Hide the player's own body from everyone else: they're disguised as a
+    barrier, which draws nothing, and don't see the disguise themselves.
+    Unlike Invisibility, this leaves the player visible to their own client,
+    so the inventory screen still shows them; the pack's entity shader drops
+    their body in the world (see entity.fsh), where the rig stands in. */
+function hidePlayerBody() {
+    default.removePotionEffect(pot("Invisibility"));
+    default.disguiseAsBlock(item("barrier"));
+    default.setOwnDisguiseVisibility(visible="Disable");
+}
+
+/** Hide the player's body and give them a fresh rig riding them. */
 function equipRig() {
     removeRig(playerRig());
-    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
+    hidePlayerBody();
     line at: loc = default.location;
     at.yaw = default.location.yaw + 180;
     line rig = spawnRig(at, default.uuid);
