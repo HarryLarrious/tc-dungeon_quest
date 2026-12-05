@@ -82,7 +82,7 @@ void main() {
             int id = c.g >> 4;
             vec2 local = pos.xy - vec2(centre, 3.0);
             pos.xy = HUD_CORNER + (id == 0 ? vec2(34.0, 11.0) : vec2(34.0, 25.0)) + local;
-            hudBar = vec4(float(c.b) / 255.0, id == 0 ? 96.0 : 88.0, float(id), 1.0);
+            hudBar = vec4(float(c.b) / 255.0, 96.0, float(id), 1.0);   // both bars are 96 wide
             hudBarX = local.x;
             color = vec4(1.0, 1.0, 1.0, Color.a);
         } else {

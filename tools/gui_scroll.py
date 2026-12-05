@@ -518,8 +518,8 @@ def shade_field(field, n):
 # scaled by the grey (200 = the colour itself; lighter = highlight).
 #
 # Layout, in GUI pixels from the HUD's corner:
-#   frame (0, 0) 32 x 32, head (4, 4) 8 x 8 at 3x, level badge (0, 22) 16 x 11
-#   name centred on x 82, top 1;   health bar (34, 11) 96 x 13;   xp bar (34, 25) 88 x 11
+#   frame (0, 0) 32 x 32, head (4, 4) 8 x 8 at 3x, level badge (0, 22) 21 x 11
+#   name centred on x 82, top 1;   health bar (34, 11) 96 x 13;   xp bar (34, 25) 96 x 11
 #   health text (37, 14);  xp text (37, 27)
 #   coins: paper plate (34, 37), 12 tall, 6 * digits + 18 wide (left end 15,
 #   one 6 px middle per digit, right end 3); coin icon + count in gold (37, 39)
@@ -527,7 +527,7 @@ def shade_field(field, n):
 FONT = ROOT / "resourcepack/assets/dq/font"
 FONT_TEX = ROOT / "resourcepack/assets/dq/textures/font"
 HP_W, HP_H = 96, 13
-XP_W, XP_H = 88, 11
+XP_W, XP_H = 96, 11
 BAR_GREY = {"hi": 236, "body": 200, "low": 156}
 
 
@@ -552,7 +552,7 @@ def paint_hud_frame():
 
 def paint_hud_badge():
     """Level badge: a dark ink tab with a worn light edge along its top."""
-    w, h = 16, 11
+    w, h = 21, 11                                 # room for 3 digits
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     for y in range(h):
         for x in range(w):
@@ -722,16 +722,17 @@ def preview_hud(out_dir, assets):
     c.alpha_composite(face.resize((24, 24), Image.NEAREST), (ox + 4, oy + 4))
     c.alpha_composite(paint_hud_badge(), (ox, oy + 22))
     lvl = "12"
-    text(lvl, ox + (16 - (width(lvl) - 1)) // 2, oy + 24, 1)
+    lvl = "154"
+    text(lvl, ox + (21 - (width(lvl) - 1)) // 2, oy + 24, 1)
     name = "Steve"
     text(name, ox + 82 - width(name) // 2, oy + 1, 1)
     c.alpha_composite(shade_bar(paint_hud_bar(HP_W, HP_H), BAR_COLOURS[0], 18 / 20), (ox + 34, oy + 11))
-    c.alpha_composite(shade_bar(paint_hud_bar(XP_W, XP_H), BAR_COLOURS[1], 120 / 519), (ox + 34, oy + 25))
+    c.alpha_composite(shade_bar(paint_hud_bar(XP_W, XP_H), BAR_COLOURS[1], 25075 / 191108), (ox + 34, oy + 25))
     text("HP", ox + 34 + 3, oy + 14, 0)
     v = "18 / 20"
     text(v, ox + 34 + HP_W - 6 - (width(v) - 1), oy + 14, 0)
     text("EXP", ox + 34 + 3, oy + 27, 0)
-    v = "120 / 519"
+    v = "25.0K / 191K"
     text(v, ox + 34 + XP_W - 6 - (width(v) - 1), oy + 27, 0)
     coin = paint_hud_coin()
     sh = Image.new("RGBA", coin.size, (0, 0, 0, 0))
@@ -740,12 +741,14 @@ def preview_hud(out_dir, assets):
             r, g, b, a = coin.getpixel((x, y))
             if a:
                 sh.putpixel((x, y), (r // 4, g // 4, b // 4, 255))
-    v = "1250"
+    v = "5.03Q"
     left, mid, right = coin_plate_pieces()
-    x = ox + 34
-    for piece in [left] + [mid] * len(v) + [right]:
-        c.alpha_composite(piece, (x, oy + 37))
-        x += piece.width
+    tw = 6 * len(v) - (4 if "." in v else 0)       # "." is 2 px, not 6
+    c.alpha_composite(left, (ox + 34, oy + 37))
+    for i in range(len(v) - 1):
+        c.alpha_composite(mid, (ox + 34 + 15 + 6 * i, oy + 37))
+    c.alpha_composite(mid, (ox + 34 + 15 + tw - 6, oy + 37))   # last middle ends where the text does
+    c.alpha_composite(right, (ox + 34 + 15 + tw, oy + 37))
     c.alpha_composite(sh, (ox + 38, oy + 40))
     c.alpha_composite(coin, (ox + 37, oy + 39))
     text(v, ox + 37 + 12, oy + 39, 1)

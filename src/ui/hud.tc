@@ -13,8 +13,11 @@
 //   #FD<seg><pal>FB  piece seg, palette pal (shadow #FC<seg><pal>FB)
 //   #FA<bar>0<fill>  bar 0 (health) or 1 (xp), filled fill/255
 //
-// Widths (default font): "H", "P", "E", "X", digits and "/" 6, space 4.
-// HUD font glyphs: frame 33, head 8, badge 17, health bar 97, xp bar 89, coin 8;
+// Numbers of 1000 and up are shortened to 3 significant digits and a suffix
+// (fmtNum: 1.25K, 12.5K, 125K, 1.25M, ...), so they fit their places.
+//
+// Widths (default font): letters, digits and "/" 6, "." 2, space 4.
+// HUD font glyphs: frame 33, head 8, badge 22, health bar 97, xp bar 97, coin 8;
 // the coins' paper plate is "[" 15, "=" 6 (one per digit), "]" 3, each glyph
 // followed by -1 to undo the font's 1 px gap.
 // Layout and pictures: tools/gui_scroll.py.
@@ -59,16 +62,43 @@ function hudSpace(n: num): str {
     return "<font:dq:space>" + out + "</font>";
 }
 
-/** Width in pixels of a whole number's digits (advance, with the 1 px gap). */
-function digitsWidth(n: num): num {
-    line s: str = "" + n;
-    return 6 * s.len();
+/** `n` for display: whole numbers below 1000 as they are, larger ones to 3
+    significant digits (rounded down) with K, M, B, T or Q. */
+function fmtNum(n: num): str {
+    line v = num.floor(n);
+    if (v < 1000) {
+        return "" + v;
+    }
+    line suffixes = ["K", "M", "B", "T", "Q"];
+    line k = 0;
+    while (v >= 1000 && k < 5) {
+        v = v / 1000;
+        k += 1;
+    }
+    if (v < 10) {
+        v = num.floor(v * 100) / 100;
+    } else if (v < 100) {
+        v = num.floor(v * 10) / 10;
+    } else {
+        v = num.floor(v);
+    }
+    return "" + v + (suffixes[k] as str);
+}
+
+/** Width in pixels of text made of digits, capital letters and at most one "."
+    (advance, with the 1 px gap after the last character). */
+function textWidth(s: str): num {
+    line w = 6 * s.len();
+    if (s.contains(".")) {
+        w -= 4;
+    }
+    return w;
 }
 
 /** A bar's text piece: `label` at the left, "a / b" right-aligned before the
     notch, then a space back to the start. */
-function barText(seg: num, barWidth: num, label: str, labelWidth: num, a: num, b: num): str {
-    line valueWidth = digitsWidth(a) + 14 + digitsWidth(b);
+function barText(seg: num, barWidth: num, label: str, labelWidth: num, a: str, b: str): str {
+    line valueWidth = textWidth(a) + 14 + textWidth(b);
     line total = barWidth - 5;                       // right edge of the value: 6 px before the end
     line gap = total - 3 - labelWidth - valueWidth;
     line body: str = hudSpace(3) + label + hudSpace(gap) + a + " / " + b;
@@ -95,22 +125,30 @@ function updateHud() {
     // portrait: frame, head (drawn 3x by the shader), level badge and number
     line raw: str = hudGlyph("#FD00FB", "f") + hudSpace(-33);
     raw = raw + "<#FD10FB><shadow:#00000000><head:%default><reset>" + hudSpace(-8);
-    raw = raw + hudGlyph("#FD20FB", "b") + hudSpace(-17);
-    line lvlWidth = digitsWidth(lvl);
-    line lvlPad = num.floor((17 - lvlWidth) / 2);   // centre the digits on the 16 px badge
-    raw = raw + hudSpan(3, 1, hudSpace(lvlPad) + lvl) + hudSpace(0 - lvlPad - lvlWidth);
+    raw = raw + hudGlyph("#FD20FB", "b") + hudSpace(-22);
+    line lvlText: str = "" + lvl;
+    line lvlWidth = textWidth(lvlText);
+    line lvlPad = num.floor((22 - lvlWidth) / 2);   // centre the digits on the 21 px badge
+    raw = raw + hudSpan(3, 1, hudSpace(lvlPad) + lvlText) + hudSpace(0 - lvlPad - lvlWidth);
     // bars, then their text on top
-    raw = raw + hudBar(0, "h", 97, hp, maxHp) + hudBar(1, "x", 89, xp, need);
-    raw = raw + barText(4, 96, "HP", 12, hp, maxHp) + barText(5, 88, "EXP", 18, xp, need);
-    // coins: paper plate sized to the digits, then the icon (as drawn) and count in gold
-    line coins = num.floor(saved "coins %uuid");
-    line coinDigits = digitsWidth(coins) / 6;
+    raw = raw + hudBar(0, "h", 97, hp, maxHp) + hudBar(1, "x", 97, xp, need);
+    raw = raw + barText(4, 96, "HP", 12, fmtNum(hp), fmtNum(maxHp));
+    raw = raw + barText(5, 96, "EXP", 18, fmtNum(xp), fmtNum(need));
+    // coins: paper plate as wide as the count, then the icon (as drawn) and count in gold
+    line coins: str = fmtNum(saved "coins %uuid");
+    line coinWidth = textWidth(coins);
     line plate: str = "<#FD80FB><shadow:#00000000><font:dq:hud>[" + hudSpace(-1);
-    repeat (coinDigits) {
+    line mids = 1;
+    while (mids < coins.len()) {                    // one middle per character, the last one below
         plate = plate + "=" + hudSpace(-1);
+        mids += 1;
     }
-    raw = raw + plate + "]" + hudSpace(-1) + "<reset>" + hudSpace(0 - 18 - digitsWidth(coins));
-    raw = raw + hudSpan(7, 0, "<font:dq:hud>c</font> ") + hudSpan(7, 1, "" + coins) + hudSpace(0 - 12 - digitsWidth(coins));
+    if (coins.contains(".")) {
+        plate = plate + hudSpace(-4);               // "." is 2 px: pull the last middle back
+    }
+    plate = plate + "=" + hudSpace(-1) + "]" + hudSpace(-1) + "<reset>";
+    raw = raw + plate + hudSpace(0 - 18 - coinWidth);
+    raw = raw + hudSpan(7, 0, "<font:dq:hud>c</font> ") + hudSpan(7, 1, coins) + hudSpace(0 - 12 - coinWidth);
     default.setBossBar(txt.parseExpression(raw, allowed="Full"), 0, 1, 1, color="White");
 
     // the name, alone in boss bar 2 (gold)
