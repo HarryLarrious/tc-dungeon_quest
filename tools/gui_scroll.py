@@ -313,7 +313,7 @@ def paint_inventory():
 # the item's number there in the Minecraft font; the number is the item's
 # potion colour (0xRRGGBB), passed in as the face's tint.
 
-STATS = [("spell", 0), ("physical", 1), ("stamina", 2)]   # name, stat index (number colour in core/item.fsh)
+STATS = [("spell", 0), ("physical", 1), ("stamina", 2), ("points", 3)]   # name, stat index (number colour in core/item.fsh)
 FIELD_W, FIELD_H = 36, 8      # 6 digits of 6 px, 7 px glyphs + 1 px shadow
 FIELD_X, FIELD_Y = 6, 4       # where the field sits on the 72 x 16 card
 DQ = ROOT / "resourcepack/assets/dq"
@@ -391,6 +391,26 @@ orro............
 """, {"o": (22, 52, 26), "4": (30, 96, 40), "3": (54, 146, 56), "2": (96, 200, 82),
       "1": (168, 238, 128), "w": (224, 255, 204), "g": (206, 220, 198), "W": (250, 252, 244),
       "C": (176, 126, 78), "c": (124, 84, 48)}),
+    # stat points left to spend: a gold star, lit on its upper-left arms and
+    # shaded down its right side, so it reads as a raised gold token
+    "points": ("""
+................
+.......oo.......
+......o12o......
+......o12o......
+.....o1123o.....
+.ooooo1123ooooo.
+.o111112222333o.
+..o1111222233o..
+...o11122233o...
+....o122223o....
+....o122233o....
+...o122o.o233o..
+...o12o...o33o..
+..o12o.....o3o..
+..ooo.......oo..
+................
+""", {"o": (70, 42, 10), "1": (255, 236, 150), "2": (240, 190, 60), "3": (186, 118, 28)}),
 }
 
 
@@ -455,7 +475,7 @@ def write_stats():
 DIGITS = [14,17,25,21,19,17,14, 4,6,4,4,4,4,31, 14,17,16,12,2,17,31, 14,17,16,12,16,17,14,
           24,20,18,17,31,16,16, 31,1,15,16,16,17,14, 12,2,1,15,17,17,14, 31,17,16,8,4,4,4,
           14,17,17,14,17,17,14, 14,17,17,30,16,8,6]
-SHADER_COLOURS = [(0.73, 0.45, 1.0), (1.0, 0.36, 0.33), (0.40, 0.93, 0.36)]
+SHADER_COLOURS = [(0.73, 0.45, 1.0), (1.0, 0.36, 0.33), (0.40, 0.93, 0.36), (1.0, 0.82, 0.30)]
 
 
 def shade_field(field, n):
@@ -477,6 +497,152 @@ def shade_field(field, n):
             elif on(d, col - 1, row - 1):
                 out.putpixel((x, y), tuple(round(c * 64) for c in tint) + (255,))
     return out
+
+
+# ---------- top-left HUD (font dq:hud, dq:space; shader core/text.vsh) ----------
+#
+# The HUD is the title of a boss bar, built by the plot code (src/ui/hud.tc)
+# as MiniMessage. Each piece of it (plate, head, three lines) is followed by
+# a negative space as wide as the piece, so every piece starts at the centre
+# of the screen and the title's width is 0. Each piece is coloured
+# #FD<seg><pal>FB (shadow #FC<seg><pal>FB): core/text.vsh spots those
+# colours, moves the piece to its place in the top-left corner and recolours
+# it with palette entry <pal>. The boss bar itself (white) is blank.
+#
+# Layout, in GUI pixels from the HUD's corner:
+#   plate  (0, 0)  124 x 35       head  (5, 5)  8 x 8 drawn at 3x = 24 x 24
+#   line 1 (34, 5)  "Level N"     line 2 (34, 14) heart  health / max
+#   line 3 (34, 23) orb  xp / needed
+
+HUD_W, HUD_H = 124, 35
+FONT = ROOT / "resourcepack/assets/dq/font"
+FONT_TEX = ROOT / "resourcepack/assets/dq/textures/font"
+
+HUD_ICONS = {
+    # heart: lit upper-left lobe, shading down the right into the point
+    "heart": ("""
+.oo.oo.
+ow2o22o
+o22223o
+o22233o
+.o233o.
+..o3o..
+...o...
+""", {"o": (60, 12, 14), "w": (255, 214, 206), "2": (232, 70, 62), "3": (150, 28, 30)}),
+    # experience orb: round, a bright glint top-left, darker underside
+    "xp": ("""
+..ooo..
+.ow12o.
+ow1222o
+o12223o
+o22233o
+.o233o.
+..ooo..
+""", {"o": (24, 60, 20), "w": (236, 255, 210), "1": (170, 240, 110), "2": (98, 196, 60), "3": (48, 124, 34)}),
+}
+
+
+def paint_hud_icon(name):
+    art, pal = HUD_ICONS[name]
+    rows = art.strip("\n").split("\n")
+    im = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                im.putpixel((x, y), pal[ch] + (255,))
+    return im
+
+
+def paint_hud_plate():
+    """The card behind the HUD, in the panel card's style, with an inked frame
+    round the head so the face reads as a portrait set into the card."""
+    im = Image.new("RGBA", (HUD_W, HUD_H), (0, 0, 0, 0))
+    for y in range(HUD_H):
+        for x in range(HUD_W):
+            edge = x in (0, HUD_W - 1) or y in (0, HUD_H - 1)
+            put(im, x, y, INK2 if edge else P2)
+    for x in range(1, HUD_W - 1):
+        put(im, x, 1, P1)                          # lit top edge
+    for x in range(1, HUD_W - 1):
+        put(im, x, HUD_H - 2, P3)                  # shaded bottom edge
+    for (x, y) in ((0, 0), (HUD_W - 1, 0), (0, HUD_H - 1), (HUD_W - 1, HUD_H - 1)):
+        put(im, x, y, (0, 0, 0, 0))                # rounded corners
+    # portrait frame round the head (head at 5..28)
+    for i in range(4, 30):
+        for (x, y) in ((i, 4), (i, 29), (4, i), (29, i)):
+            put(im, x, y, INK)
+    for i in range(5, 30):
+        put(im, 30, i, P3)                         # frame casts a shade right
+        put(im, i, 30, P3)                         # and down
+    # quill rule between the portrait and the lines, heavier where it starts
+    for y in range(6, 29):
+        put(im, 32, y, INK2 if y < 10 else INK3)
+    return im
+
+
+def write_hud():
+    import json
+    FONT.mkdir(parents=True, exist_ok=True)
+    FONT_TEX.mkdir(parents=True, exist_ok=True)
+    paint_hud_plate().save(FONT_TEX / "hud_plate.png")
+    for name in HUD_ICONS:
+        paint_hud_icon(name).save(FONT_TEX / f"hud_{name}.png")
+    # ascent 7 puts every glyph's top on the line's top, like the text
+    hud = {"providers": [
+        {"type": "bitmap", "file": "dq:font/hud_plate.png", "height": HUD_H, "ascent": 7, "chars": ["p"]},
+        {"type": "bitmap", "file": "dq:font/hud_heart.png", "height": 8, "ascent": 7, "chars": ["h"]},
+        {"type": "bitmap", "file": "dq:font/hud_xp.png", "height": 8, "ascent": 7, "chars": ["x"]},
+    ]}
+    (FONT / "hud.json").write_text(json.dumps(hud, indent=2) + "\n")
+    # negative spaces, one per bit: 1 2 4 8 16 32 64 128 px
+    space = {"providers": [{"type": "space", "advances": {
+        c: -(1 << i) for i, c in enumerate("12345678")}}]}
+    (FONT / "space.json").write_text(json.dumps(space, indent=2) + "\n")
+    for part in ("white_background", "white_progress"):
+        out = PACK / f"textures/gui/sprites/boss_bar/{part}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (182, 5), (0, 0, 0, 0)).save(out)
+
+
+HUD_PALETTE = [(1.0, 1.0, 1.0), (1.0, 0.82, 0.32), (1.0, 0.40, 0.36), (0.50, 0.95, 0.38),
+               (0.78, 0.72, 0.62), (0.98, 0.94, 0.84)]
+
+
+def preview_hud(out_dir, assets):
+    """The HUD as core/text.vsh places it, at 4x, on a sky-coloured backdrop."""
+    font = Image.open(assets / "textures/font/ascii.png").convert("RGBA")
+    widths = []
+    for o in range(256):
+        gx, gy = (o % 16) * 8, (o // 16) * 8
+        w = 0
+        for dx in range(8):
+            if any(font.getpixel((gx + dx, gy + dy))[3] for dy in range(8)):
+                w = dx + 1
+        widths.append(w if o != 32 else 3)
+    c = Image.new("RGBA", (HUD_W + 6, HUD_H + 6), (120, 160, 220, 255))
+    ox, oy = 3, 3
+    c.alpha_composite(paint_hud_plate(), (ox, oy))
+    skin = Image.open(assets / "textures/entity/player/wide/steve.png").convert("RGBA")
+    face = skin.crop((8, 8, 16, 16))
+    face.alpha_composite(skin.crop((40, 8, 48, 16)))
+    c.alpha_composite(face.resize((24, 24), Image.NEAREST), (ox + 5, oy + 5))
+
+    def text(s, x, y, pal):
+        col = tuple(round(v * 255) for v in HUD_PALETTE[pal])
+        sh = tuple(round(v * 64) for v in HUD_PALETTE[pal])
+        mc_text(c, font, widths, s, x + 1, y + 1, sh)
+        mc_text(c, font, widths, s, x, y, col)
+        return x + sum(widths[ord(ch)] + 1 for ch in s)
+
+    def icon(name, x, y):
+        c.alpha_composite(paint_hud_icon(name), (x, y))
+        return x + 8
+
+    x0 = ox + 34
+    x = text("Level ", x0, oy + 5, 5); text("12", x, oy + 5, 1)
+    x = icon("heart", x0, oy + 14) + 4; x = text("18", x, oy + 14, 2); x = text(" / ", x, oy + 14, 4); text("20", x, oy + 14, 2)
+    x = icon("xp", x0, oy + 23) + 4; x = text("1250", x, oy + 23, 3); x = text(" / ", x, oy + 23, 4); text("4605", x, oy + 23, 3)
+    c.resize((c.width * 4, c.height * 4), Image.NEAREST).save(out_dir / "hud_x4.png")
 
 
 # ---------- preview: chests of 1-6 rows as the game would cut them ----------
@@ -552,11 +718,11 @@ def preview_inventory(tex, out_dir, assets):
     c = Image.new("RGBA", (176 + pad + 8, 166 + 16), (54, 60, 70, 255))
     ox, oy = pad, 8
     c.alpha_composite(tex.crop((0, 0, 176, 166)), (ox, oy))
-    for i, (x, y) in enumerate(((8, 62),)):
+    for i, (x, y) in enumerate(()):   # the armour slots hold the stat items
         c.alpha_composite(items[i % len(items)], (ox + x, oy + y))
     for col in range(0, 9, 3):
         c.alpha_composite(items[(col + 4) % len(items)], (ox + 8 + col * 18, oy + 84))
-    for i, ((name, stat), n) in enumerate(zip(STATS, (42, 1250, 980))):   # stat items
+    for i, ((name, stat), n) in enumerate(zip(STATS, (42, 1250, 980, 3))):   # stat items
         c.alpha_composite(paint_stat_icon(name), (ox + 8, oy + 8 + 18 * i))
         c.alpha_composite(paint_panel(), (ox + 97, oy + 8 + 18 * i))
         c.alpha_composite(shade_field(paint_field(stat), n), (ox + 97 + FIELD_X, oy + 8 + 18 * i + FIELD_Y))
@@ -588,10 +754,12 @@ def main():
     PANEL_OUT.parent.mkdir(parents=True, exist_ok=True)
     paint_panel().save(PANEL_OUT)
     write_stats()
+    write_hud()
     print("wrote", OUT.relative_to(ROOT), "and", INV_OUT.relative_to(ROOT))
     if a.preview:
         preview(tex, a.preview, a.assets)
         preview_inventory(inv, a.preview, a.assets)
+        preview_hud(a.preview, a.assets)
         print("previews in", a.preview)
 
 

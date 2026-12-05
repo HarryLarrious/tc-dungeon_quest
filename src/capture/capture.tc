@@ -120,8 +120,10 @@ playerevent command {
         default.sendMessage(s"<yellow>buildOne -></yellow> %var(m) %var(got) <gray>(want tuff_brick_stairs facing=south)</gray>");
     } else if (event.commandEquals("panel", checkMode="Check beginning")) {
         panelCommand();
-    } else if (event.commandEquals("stats", checkMode="Check beginning")) {
-        statsCommand();
+    } else if (event.commandEquals("xp", checkMode="Check beginning")) {
+        xpCommand();
+    } else if (event.commandEquals("levelreset")) {
+        levelResetCommand();
     } else if (event.commandEquals("model", checkMode="Check beginning")) {
         rigCommand();
     } else if (event.commandEquals("buildmap")) {

@@ -5,7 +5,7 @@ gameevent startup {
     // Hardcoded because DF blocks URLs typed in chat.
     global "captureUrl" = "https://capture.harrylarrious.com";
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by GitHub.
-    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=f31b32ce65d7";
+    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=0f7d4560d379";
 }
 
 // Runs each time a player joins: spawn + reset per-round state.
@@ -15,4 +15,17 @@ playerevent join {
     default.setMovementAttribute(0, attr="Jump strength");
     giveCaptureWand();
     default.sendResourcePack(global "packUrl" as str);
+    initLevel();
+    refreshPlayer();
+}
+
+// Keep the HUD's health current.
+playerevent heal {
+    wait(1);
+    updateHud();
+}
+
+playerevent respawn {
+    wait(1);
+    refreshPlayer();
 }

@@ -5,7 +5,7 @@
 //
 // A stat item's model has a "number field" face. Its texture is a 36 x 8
 // marker: every texel holds its own position, R = 200 + x, G = 240 + y,
-// B = 160 + stat (0 spell power, 1 physical power, 2 stamina). The face is
+// B = 160 + stat (0 spell power, 1 physical power, 2 stamina, 3 stat points). The face is
 // tinted with the item's potion colour, and that colour is the number:
 // 0xRRGGBB = R * 65536 + G * 256 + B. Each marker texel is replaced by the
 // matching pixel of the number written in the Minecraft font (6 px per digit,
@@ -50,10 +50,11 @@ const int GLYPHS[70] = int[70](
     14,17,17,14,17,17,14,  14,17,17,30,16,8,6
 );
 
-const vec3 STAT_COLORS[3] = vec3[3](
+const vec3 STAT_COLORS[4] = vec3[4](
     vec3(0.73, 0.45, 1.0),   // spell power: purple
     vec3(1.0, 0.36, 0.33),   // physical power: red
-    vec3(0.40, 0.93, 0.36)   // stamina: green
+    vec3(0.40, 0.93, 0.36),  // stamina: green
+    vec3(1.0, 0.82, 0.30)    // stat points left: gold
 );
 
 bool glyphPixel(int digit, int col, int row) {
@@ -112,7 +113,7 @@ vec4 calculateFinalColor(vec4 color) {
 void main() {
     vec4 color = texture(Sampler0, texCoord0);
     ivec4 t = ivec4(round(color * 255.0));
-    bool digits = t.a == 255 && t.r >= 200 && t.r < 236 && t.g >= 240 && t.g < 248 && t.b >= 160 && t.b < 163;
+    bool digits = t.a == 255 && t.r >= 200 && t.r < 236 && t.g >= 240 && t.g < 248 && t.b >= 160 && t.b < 164;
     if (digits) {
         color = statDigits(t);
         if (color.a == 0.0) {

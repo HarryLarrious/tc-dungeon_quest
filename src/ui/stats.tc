@@ -1,53 +1,42 @@
-// Stat items: the top three armour slots each hold one, and its panel shows
-// the stat's value in the Minecraft font.
+// Stat items: the four armour slots each hold one, and its panel shows the
+// value in the Minecraft font.
 //
-//   slot 1  spell power     purple  dq:stat_spell
-//   slot 2  physical power  red     dq:stat_physical
-//   slot 3  stamina         green   dq:stat_stamina
+//   slot 1  spell power      purple  dq:stat_spell
+//   slot 2  physical power   red     dq:stat_physical
+//   slot 3  stamina          green   dq:stat_stamina
+//   slot 4  stat points left gold    dq:stat_points
 //
 // The value travels in the item's potion colour (0xRRGGBB = the number, so
 // 0 .. 16777215; the panel shows up to 6 digits). The pack's core/item shader
 // reads the colour back and draws the digits; see tools/gui_scroll.py.
 //
-//   @stats <spell> <physical> <stamina>   put the three stat items on yourself
-//
-// Players can't move them: clicks on a stat item in the inventory are cancelled.
+// Players can't move them: clicks on a stat item are cancelled. Clicking
+// spell power, physical power or stamina spends a stat point on it
+// (src/player/level.tc).
 
-/** Stat item `stat` (1 spell power, 2 physical power, 3 stamina) showing `value`. */
+/** Stat item `stat` (1 spell power, 2 physical power, 3 stamina, 4 points) showing `value`. */
 function statItem(stat: num, value: num): item {
-    line models = ["dq:stat_spell", "dq:stat_physical", "dq:stat_stamina"];
-    line names = [s"<light_purple>Spell Power</light_purple>", s"<red>Physical Power</red>", s"<green>Stamina</green>"];
+    line models = ["dq:stat_spell", "dq:stat_physical", "dq:stat_stamina", "dq:stat_points"];
+    line names = [s"<light_purple>Spell Power</light_purple>", s"<red>Physical Power</red>", s"<green>Stamina</green>", s"<gold>Stat Points</gold>"];
     line v = num.clamp(num.floor(value), 0, 999999);
     line hex: str = var.setToRGBColor(num.floor(v / 65536), num.floor(v / 256) % 256, v % 256);
     line it: item = item("potion").setModel(models[stat] as str).setName(names[stat] as txt);
     return it.setColor(hex);
 }
 
-/** Put the three stat items in the player's helmet, chestplate and leggings slots. */
-function showStats(spell: num, physical: num, stamina: num) {
-    default.setArmorItems(statItem(1, spell), statItem(2, physical), statItem(3, stamina), item("air"));
+/** Put the four stat items in the player's armour slots. */
+function showStats(spell: num, physical: num, stamina: num, points: num) {
+    default.setArmorItems(statItem(1, spell), statItem(2, physical), statItem(3, stamina), statItem(4, points));
 }
 
-/** Body of @stats <spell> <physical> <stamina>. */
-function statsCommand() {
-    line args: list = event.commandArguments;
-    line vals: list[num] = [0, 0, 0];
-    // the last three arguments are the values (the list may start with the command word)
-    line first = args.len() - 2;
-    repeat (line i to 3) {
-        line k = first + i - 1;
-        if (k >= 1) {
-            vals[i] = num.parse(args[k] as str);
-        }
-    }
-    showStats(vals[1], vals[2], vals[3]);
-    default.sendMessage(s"<gray>stats: %var(vals)</gray>");
-}
-
-// Keep the stat items where plot code put them.
+// Keep the stat items where plot code put them; a click on a stat spends a point.
 playerevent clickInventorySlot {
     line model: str = event.clickedSlotItem.getModel();
     if (model.startsWith("dq:stat_")) {
         event.cancel();
+        line stat: num = ["dq:stat_spell", "dq:stat_physical", "dq:stat_stamina"].find(model);
+        if (stat > 0) {
+            spendPoint(stat);
+        }
     }
 }
