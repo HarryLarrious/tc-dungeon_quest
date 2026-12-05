@@ -19,15 +19,16 @@
 //   @model stop      stand still
 //   @model clear     remove your rig
 
-/** Pivot of each part in blocks, relative to the rig's feet (index = part + 1). */
+/** Pivot of each part in blocks, relative to the rig's feet (index = part + 1).
+    In the display's own frame the rig's right side is +x. */
 function rigPivots(): list[vec] {
     return [
         vec(0, 1.5, 0),          // head: neck
         vec(0, 1.5, 0),          // torso: neck
-        vec(-0.375, 1.5, 0),     // right arm: shoulder
-        vec(0.375, 1.5, 0),      // left arm: shoulder
-        vec(-0.125, 0.75, 0),    // right leg: hip
-        vec(0.125, 0.75, 0),     // left leg: hip
+        vec(0.375, 1.5, 0),      // right arm: shoulder
+        vec(-0.375, 1.5, 0),     // left arm: shoulder
+        vec(0.125, 0.75, 0),     // right leg: hip
+        vec(-0.125, 0.75, 0),    // left leg: hip
     ];
 }
 
@@ -92,6 +93,9 @@ function moveRig(rig: list[str], dest: loc) {
 }
 
 function removeRig(rig: list[str]) {
+    if (rig.len() == 0) {
+        return;
+    }
     select entitiesByUUID(rig);
     selectedEntity.remove();
     select reset;
@@ -104,7 +108,11 @@ function rigCommand() {
     if (args.len() > 0) {
         sub = (args[args.len()] as str).setCase(case="lowercase");
     }
-    line rig: list[str] = global "rig %uuid";
+    // the variable is 0 (not a list) until this player's first rig
+    line rig: list[str] = [];
+    if (var.isType(global "rig %uuid", type="List")) {
+        rig = global "rig %uuid" as list[str];
+    }
     if (sub == "clear") {
         global "rigWalk %uuid" = 0;
         removeRig(rig);
@@ -112,7 +120,7 @@ function rigCommand() {
         return;
     }
     if (sub == "walk") {
-        if (global "rigWalk %uuid" == 1) {
+        if (global "rigWalk %uuid" == 1 || rig.len() == 0) {
             return;
         }
         global "rigWalk %uuid" = 1;
