@@ -14,7 +14,9 @@
 // pack's entity shader reads k back from that height, moves the part back up
 // and maps the matching body part of the skin onto the cube. It also hides
 // the head when the camera is inside it, so it doesn't block your view in
-// first person. Limbs are posed with the display's left rotation, which
+// first person (the rest of the rig stays visible).
+//
+// A rig faces away from its display yaw, so its yaw is the body yaw + 180. Limbs are posed with the display's left rotation, which
 // turns them about their pivot.
 //
 // A rider sits on top of the player's hitbox (1.8 blocks up, 1.5 while
@@ -144,7 +146,7 @@ function equipRig() {
         sneaking = 1;
     }
     line at: loc = default.location;
-    at.yaw = default.bodyYaw;
+    at.yaw = default.bodyYaw + 180;
     line rig = spawnRig(at, default.uuid, rideHeight(sneaking));
     global "rig %uuid" = rig;
     select entitiesByUUID(rig);
@@ -189,7 +191,10 @@ function rigLoop() {
             amount = amount + (num.min(dist * 4, 1) - amount) * 0.4;
             phase = phase + amount;
 
-            line yaw = default.bodyYaw;
+            line yaw = default.bodyYaw + 180;
+            if (yaw > 180) {
+                yaw -= 360;
+            }
             if (num.abs(yaw - lastYaw) > 0.5) {
                 select entitiesByUUID(rig);
                 selectedEntity.setRotation(0, yaw);

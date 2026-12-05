@@ -48,6 +48,7 @@ layout(location = 6) in vec2 texCoord0;
 #ifdef GLINT
 layout(location = 7) in vec2 texCoordGlint;
 #endif
+layout(location = 8) in vec4 rigView;
 
 #ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
@@ -129,6 +130,10 @@ vec4 calculateFinalColor(vec4 color) {
 }
 
 void main() {
+    // a rig head the camera is inside (your own, in first person)
+    if (rigView.w > 0.5 && length(rigView.xyz) < 0.75) {
+        discard;
+    }
     vec2 uv = texCoord0;
     if (uv.x > 1.5) {
         int part = int(floor(uv.x * 0.5));

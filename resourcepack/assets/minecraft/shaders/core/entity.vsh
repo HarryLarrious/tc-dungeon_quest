@@ -10,7 +10,8 @@
 // below the camera can only be a rig part: read k back from its height, move
 // the vertex back up, and pass k to the fragment shader inside the texture
 // coordinate (u + 2k). entity.fsh then maps the head texture onto the
-// matching body part of the skin.
+// matching body part of the skin, and hides a rig head the camera is
+// inside (your own, in first person).
 
 #if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)
 #include <minecraft:light.glsl>
@@ -57,6 +58,8 @@ layout(location = 6) out vec2 texCoord0;
 #ifdef GLINT
 layout(location = 7) out vec2 texCoordGlint;
 #endif
+// camera-relative position of a vertex, w = 1 for a rig head (entity.fsh)
+layout(location = 8) out vec4 rigView;
 
 void main() {
     vec3 pos = Position;
@@ -66,18 +69,14 @@ void main() {
         rigPart = floor((512.0 - Position.y) / 1024.0);
         pos.y += 1024.0 * rigPart;
     }
-    // the head comes as part 6; hide it when the camera is inside it (your
-    // own rig in first person), then draw it as the head it is
-    bool hidden = false;
+    // the head comes as part 6 so it can be found too; it's drawn as part 0
+    rigView = vec4(pos, 0.0);
     if (rigPart == 6.0) {
-        hidden = length(pos) < 0.75;
         rigPart = 0.0;
+        rigView.w = 1.0;
     }
 
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
-    if (hidden) {
-        gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
-    }
 
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);
