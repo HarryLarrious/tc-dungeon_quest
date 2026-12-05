@@ -19,9 +19,12 @@
 // A rig faces away from its display yaw, so its yaw is the body yaw + 180. Limbs are posed with the display's left rotation, which
 // turns them about their pivot.
 //
-// A rider sits on top of the player's hitbox (1.8 blocks up, 1.5 while
-// sneaking), so every part's translation is lowered by that much to put the
-// rig's feet on the ground.
+// A rider sits on top of the player's hitbox, 1.8 blocks up, so every part's
+// translation is lowered by that much to put the rig's feet on the ground.
+// Sneaking is cancelled, so the server and other players always see the
+// player standing; the player's own client still crouches (it picks its own
+// pose), so in their own view their rig sinks 0.3 blocks while they hold
+// sneak.
 //
 //   @model   rebuild your rig
 
@@ -53,37 +56,23 @@ function rigScales(): list[vec] {
 }
 
 /** Height of the player's hitbox, where riders sit. */
-function rideHeight(sneaking: num): num {
-    if (sneaking == 1) {
-        return 1.5;
-    }
+function rideHeight(): num {
     return 1.8;
 }
 
-/** Translation of part `part` for a rig riding at `height` above its feet. */
-function partTranslation(part: num, height: num): vec {
+/** Translation of part `part` of a rig riding a player. */
+function partTranslation(part: num): vec {
     line p = rigPivots()[part + 1] as vec;
     line k = part;
     if (part == 0) {
         k = 6;
     }
-    return vec(p.x, p.y - height - 1024 * k, p.z);
-}
-
-/** Put every part at its place for a rig riding at `height`. */
-function placeRigParts(rig: list[str], height: num) {
-    repeat (line i to 6) {
-        line t = partTranslation(i - 1, height);
-        select entitiesByUUID(rig[i]);
-        selectedEntity.setDisplayInterpolation(0, 0);
-        selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
-        select reset;
-    }
+    return vec(p.x, p.y - rideHeight() - 1024 * k, p.z);
 }
 
 /** Spawn a rig wearing `skin` (player name or UUID) at `at`. Returns the six
     display UUIDs, head first. */
-function spawnRig(at: loc, skin: str, height: num): list[str] {
+function spawnRig(at: loc, skin: str): list[str] {
     line spot: loc = at;
     spot.pitch = 0;
     line scales = rigScales();
@@ -96,7 +85,7 @@ function spawnRig(at: loc, skin: str, height: num): list[str] {
             it = head.setModel("dq:rig_head");
         }
         game.spawnItemDisplay(spot, it);
-        line t = partTranslation(k, height);
+        line t = partTranslation(k);
         lastEntity.setDisplayTranslation(t.x, t.y, t.z);
         lastEntity.setDisplayScale(scales[i] as vec);
         lastEntity.setDisplayTeleportDuration(1);
@@ -141,13 +130,9 @@ function playerRig(): list[str] {
 function equipRig() {
     removeRig(playerRig());
     default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
-    line sneaking = 0;
-    if (default.isSneaking()) {
-        sneaking = 1;
-    }
     line at: loc = default.location;
     at.yaw = default.bodyYaw + 180;
-    line rig = spawnRig(at, default.uuid, rideHeight(sneaking));
+    line rig = spawnRig(at, default.uuid);
     global "rig %uuid" = rig;
     select entitiesByUUID(rig);
     selectedEntity.ride(default.uuid);
@@ -232,12 +217,9 @@ function rigCommand() {
     default.sendMessage(s"<aqua>rig rebuilt</aqua>");
 }
 
-playerevent sneak {
-    placeRigParts(playerRig(), rideHeight(1));
-}
-
-playerevent unsneak {
-    placeRigParts(playerRig(), rideHeight(0));
+// no crouching (the client still crouches in its own view; see the top)
+lscancel playerevent sneak {
+    event.cancel();
 }
 
 playerevent leave {
