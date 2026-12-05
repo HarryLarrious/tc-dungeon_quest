@@ -4,8 +4,6 @@ gameevent startup {
     // Capture receiver (tools/run_capture.sh, named cloudflared tunnel).
     // Hardcoded because DF blocks URLs typed in chat.
     global "captureUrl" = "https://capture.harrylarrious.com";
-    // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by GitHub.
-    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=2691190bdeba";
 }
 
 // Runs each time a player joins: spawn + reset per-round state.
@@ -17,10 +15,14 @@ playerevent join {
     // client still crouches by itself, so keep it at full speed
     default.setMovementAttribute(1, attr="Sneaking speed");
     giveCaptureWand();
+    // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by
+    // GitHub. Set here, not in startup: the game only starts again once the
+    // plot empties, so a new URL set there would wait until then.
+    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/main/resourcepack.zip?v=2691190bdeba";
     default.sendResourcePack(global "packUrl" as str);
     initLevel();
     refreshPlayer();
-    // the player model: an invisible player with a rig riding them
+    // the player model: a rig riding the player, whose body is hidden
     equipRig();
     rigLoop();
 }
