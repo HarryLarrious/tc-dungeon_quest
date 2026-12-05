@@ -10,6 +10,8 @@
 // reads the colour back and draws the digits; see tools/gui_scroll.py.
 //
 //   @stats <spell> <physical> <stamina>   put the three stat items on yourself
+//
+// Players can't move them: clicks on a stat item in the inventory are cancelled.
 
 /** Stat item `stat` (1 spell power, 2 physical power, 3 stamina) showing `value`. */
 function statItem(stat: num, value: num): item {
@@ -40,4 +42,12 @@ function statsCommand() {
     }
     showStats(vals[1], vals[2], vals[3]);
     default.sendMessage(s"<gray>stats: %var(vals)</gray>");
+}
+
+// Keep the stat items where plot code put them.
+playerevent clickInventorySlot {
+    line model: str = event.clickedSlotItem.getModel();
+    if (model.startsWith("dq:stat_")) {
+        event.cancel();
+    }
 }

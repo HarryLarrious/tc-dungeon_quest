@@ -313,68 +313,96 @@ def paint_inventory():
 # the item's number there in the Minecraft font; the number is the item's
 # potion colour (0xRRGGBB), passed in as the face's tint.
 
-STATS = [  # name, stat index, icon colours light -> dark
-    ("spell", 0, [(226, 190, 255), (182, 120, 250), (128, 70, 200), (70, 30, 120)]),
-    ("physical", 1, [(255, 196, 186), (240, 92, 80), (178, 40, 36), (96, 16, 16)]),
-    ("stamina", 2, [(214, 255, 196), (110, 222, 96), (52, 150, 50), (22, 78, 26)]),
-]
+STATS = [("spell", 0), ("physical", 1), ("stamina", 2)]   # name, stat index (number colour in core/item.fsh)
 FIELD_W, FIELD_H = 36, 8      # 6 digits of 6 px, 7 px glyphs + 1 px shadow
 FIELD_X, FIELD_Y = 6, 4       # where the field sits on the 72 x 16 card
 DQ = ROOT / "resourcepack/assets/dq"
 
 
-def icon_cells(name):
-    """Pixels of each icon's shape: {(x, y): shade 1..3}."""
-    cells = {}
-    if name == "spell":
-        # four-point star (an astroid), lit in the middle, with a small sparkle
-        for y in range(16):
-            for x in range(16):
-                dx, dy = abs(x - 7), abs(y - 8)
-                if dx ** 0.5 + dy ** 0.5 <= 6.2 ** 0.5:
-                    d = max(dx, dy)
-                    cells[(x, y)] = 1 if d <= 1 else 2 if d <= 3 else 3
-        for (x, y) in ((13, 1), (12, 2), (13, 2), (14, 2), (13, 3)):
-            cells[(x, y)] = 1 if (x, y) == (13, 2) else 2
-    elif name == "physical":
-        # sword pointing up-right: blade, cross guard, grip, pommel
-        for t in range(9):
-            cells[(6 + t, 9 - t)] = 1
-            cells[(7 + t, 9 - t)] = 2
-        cells[(14, 1)] = 1
-        for i in range(5):
-            cells[(3 + i, 7 + i)] = 3
-        for i in range(3):
-            cells[(4 - i, 11 + i)] = 2
-        cells[(1, 14)] = 3
-        cells[(2, 14)] = 3
-        cells[(1, 13)] = 3
-    else:
-        # lightning bolt
-        for r in range(8):            # upper stroke, leaning right
-            for x in range(9 - r, 13 - r):
-                cells[(x, 1 + r)] = 1 if x == 9 - r else 2
-        for x in range(4, 12):        # middle bar
-            cells[(x, 8)] = 2
-        for r in range(6):            # lower stroke
-            for x in range(10 - r - 3, 10 - r):
-                cells[(x, 9 + r)] = 2 if x < 9 - r else 3
-        cells[(3, 15)] = 3
-    return cells
+# Icons, drawn by hand one pixel at a time. Light falls from the top left, as
+# on the scroll. Each icon has an ink outline in its own darkest hue (not
+# black, so it sits on the paper like coloured ink), and every other mark has
+# a job:
+#   spell power    a cut crystal: lit left face, shaded right face, and a bright
+#                  ridge where the facets meet
+#   physical power a crimson sword: bright cutting edge, red fuller, dark back
+#                  edge; iron crossguard lit along its top; a wrapped grip
+#                  (alternating light and dark turns); a gem pommel
+#   stamina        a green tonic flask: two-tone cork; a glass highlight down the
+#                  left; a bright meniscus line; two bubbles; the liquid
+#                  darkens to the bottom right
+ICONS = {
+    "spell": ("""
+................
+.......oo.......
+......o1wo......
+.....o11w3o.....
+....o111w33o....
+...o2111w334o...
+...o2211w344o...
+...o221w3344o...
+...o221w3344o...
+...o22w33444o...
+...o22w33444o...
+....o2w3344o....
+.....o2w34o.....
+......o234o.....
+.......oo.......
+................
+""", {"o": (44, 18, 70), "4": (84, 40, 140), "3": (124, 68, 198), "2": (166, 112, 236),
+      "1": (206, 164, 255), "w": (244, 228, 255)}),
+    "physical": ("""
+..............o.
+.............o1o
+............o12o
+...........o123o
+..........o123o.
+....o....o123o..
+...ogo..o123o...
+...odGoo123o....
+....odG123o.....
+.....odGoo......
+....oLodGo......
+...olo.oddo.....
+.ooLo...oo......
+oRro............
+orro............
+.oo.............
+""", {"o": (54, 14, 16), "1": (255, 214, 204), "2": (226, 84, 74), "3": (140, 30, 34),
+      "G": (168, 158, 166), "g": (120, 110, 120), "d": (76, 66, 78),
+      "L": (156, 100, 62), "l": (102, 62, 38), "R": (236, 72, 64), "r": (146, 30, 30)}),
+    "stamina": ("""
+................
+......oooo......
+.....oCCCco.....
+.....occcco.....
+......oWgo......
+......oWgo......
+....ooWgggoo....
+...oWgggggggo...
+..oWgggggggggo..
+.ow11111111113o.
+.ow21222222333o.
+.ow22221222333o.
+.o222122223334o.
+..o3222223344o..
+...o33344444o...
+....oooooooo....
+""", {"o": (22, 52, 26), "4": (30, 96, 40), "3": (54, 146, 56), "2": (96, 200, 82),
+      "1": (168, 238, 128), "w": (224, 255, 204), "g": (206, 220, 198), "W": (250, 252, 244),
+      "C": (176, 126, 78), "c": (124, 84, 48)}),
+}
 
 
-def paint_stat_icon(name, colours):
-    cells = icon_cells(name)
+def paint_stat_icon(name):
+    art, pal = ICONS[name]
+    rows = art.strip("\n").split("\n")
+    assert len(rows) == 16 and all(len(r) == 16 for r in rows), name
     im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-    for (x, y), shade in cells.items():
-        im.putpixel((x, y), colours[shade - 1] + (255,))
-    # dark outline round the shape, so it reads on the paper
-    for y in range(16):
-        for x in range(16):
-            if (x, y) in cells:
-                continue
-            if any((x + dx, y + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
-                im.putpixel((x, y), colours[3] + (255,))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                im.putpixel((x, y), pal[ch] + (255,))
     return im
 
 
@@ -414,8 +442,8 @@ def write_stats():
     (DQ / "textures/item").mkdir(parents=True, exist_ok=True)
     (DQ / "models/item").mkdir(parents=True, exist_ok=True)
     (DQ / "items").mkdir(parents=True, exist_ok=True)
-    for name, stat, colours in STATS:
-        paint_stat_icon(name, colours).save(DQ / f"textures/item/stat_{name}.png")
+    for name, stat in STATS:
+        paint_stat_icon(name).save(DQ / f"textures/item/stat_{name}.png")
         paint_field(stat).save(DQ / f"textures/item/stat_{name}_field.png")
         (DQ / f"models/item/stat_{name}.json").write_text(json.dumps(stat_model(name), indent=2) + "\n")
         item = {"model": {"type": "minecraft:model", "model": f"dq:item/stat_{name}",
@@ -528,8 +556,8 @@ def preview_inventory(tex, out_dir, assets):
         c.alpha_composite(items[i % len(items)], (ox + x, oy + y))
     for col in range(0, 9, 3):
         c.alpha_composite(items[(col + 4) % len(items)], (ox + 8 + col * 18, oy + 84))
-    for i, ((name, stat, colours), n) in enumerate(zip(STATS, (42, 1250, 980))):   # stat items
-        c.alpha_composite(paint_stat_icon(name, colours), (ox + 8, oy + 8 + 18 * i))
+    for i, ((name, stat), n) in enumerate(zip(STATS, (42, 1250, 980))):   # stat items
+        c.alpha_composite(paint_stat_icon(name), (ox + 8, oy + 8 + 18 * i))
         c.alpha_composite(paint_panel(), (ox + 97, oy + 8 + 18 * i))
         c.alpha_composite(shade_field(paint_field(stat), n), (ox + 97 + FIELD_X, oy + 8 + 18 * i + FIELD_Y))
     for col in range(9):
