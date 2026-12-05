@@ -8,7 +8,10 @@ so after changing the pack: run this, place the plot code, commit, push.
 The URL ends in ?v=<zip sha1>, which this script writes into
 src/events/startup.tc. A client that already has the pack loaded only
 downloads it again when the URL changes, so each new build gets a new URL
-(GitHub ignores the query; it also skips the raw cache's stale copy).
+(GitHub ignores the query). The query does NOT skip GitHub's raw cache: after
+a push, wait until the URL serves the new sha1 (about 5 minutes) before
+anyone rejoins, or DiamondFire's pack proxy caches the old zip under the
+new URL.
 
 The zip is deterministic (sorted entries, fixed timestamps), so rebuilding an
 unchanged pack gives byte-identical output and no git diff.
