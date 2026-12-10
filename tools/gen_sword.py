@@ -21,8 +21,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEX = ROOT / "resourcepack/assets/dq/textures/item/sword.png"
 MODELS = ROOT / "resourcepack/assets/dq/models/item"
 
-LENGTH = 16.5
-HAND = 3.5            # grip centre, from the pommel end
+LENGTH = 20.5
+HAND = 7.5            # right fist on the grip (just below the guard)
+LEFT_HAND = 3.5       # left fist, below it (two-handed grip)
 # the rig's right hand in the arm display's frame (pivot at the shoulder,
 # arm hanging to -y, facing -z), in pixels from the model centre
 HAND_Y = -10.4
@@ -30,11 +31,11 @@ HAND_Y = -10.4
 #        name     p0    p1    width thick  texture region
 PIECES = [
     ("pommel", 0.0,  1.5,  2.0, 2.0, "pommel"),
-    ("grip",   1.5,  5.5,  1.2, 1.2, "grip"),
-    ("guard",  5.5,  6.5,  6.0, 2.0, "gold"),
-    ("blade",  6.5,  15.0, 2.0, 0.8, "blade"),
-    ("tip",    15.0, 16.0, 1.2, 0.6, "blade"),
-    ("point",  16.0, 16.5, 0.5, 0.4, "blade"),
+    ("grip",   1.5,  9.5,  1.2, 1.2, "grip"),
+    ("guard",  9.5,  10.5, 6.0, 2.0, "gold"),
+    ("blade",  10.5, 19.0, 2.0, 0.8, "blade"),
+    ("tip",    19.0, 20.0, 1.2, 0.6, "blade"),
+    ("point",  20.0, 20.5, 0.5, 0.4, "blade"),
 ]
 
 # texture regions [u0, v0, u1, v1] (pixels of the 16x16 texture)
