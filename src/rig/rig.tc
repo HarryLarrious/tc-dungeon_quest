@@ -214,14 +214,15 @@ function turnHead(rig: list[str], axis: vec, angle: num, ticks: num) {
 /** Turn the rig's head to `yaw` (+ = to the rig's right) and `pitch`
     (+ = down) degrees from facing straight ahead, gliding over one tick.
 
-    Sent as Euler angles (turn about y, then about x; rig frame faces -z).
+    Sent as Euler angles, which DF takes in Minecraft's sense (+yaw turns
+    right, +pitch looks down), so they go in as they are.
     The axis-angle action left the head's rotation NaN on the client for
     small turns, and a display with a NaN rotation isn't drawn at all: the
     head vanished whenever it settled near straight. */
 function setHeadLook(rig: list[str], yaw: num, pitch: num) {
     select entitiesByUUID(rig[1]);
     selectedEntity.setDisplayInterpolation(1, 0);
-    selectedEntity.setDisplayRotationFromEulerAngles(wrapDeg(-pitch), wrapDeg(-yaw), 0);
+    selectedEntity.setDisplayRotationFromEulerAngles(wrapDeg(pitch), wrapDeg(yaw), 0);
     select reset;
     // the next animation frame must turn the head again (see turnHead)
     global "headAngle %uuid" = 1000;
