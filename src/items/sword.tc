@@ -1,0 +1,14 @@
+// The sword: an iron sword (so it hits like one) drawn with the pack's
+// dq:sword model, a 16x16 handheld item the size of a vanilla sword.
+
+/** The sword item. */
+function swordItem(): item {
+    return item("iron_sword").setModel("dq:sword").setName(s"<white>Sword</white>");
+}
+
+/** Give the player a sword unless they already carry one. */
+function giveSword() {
+    if (!default.hasItem(swordItem())) {
+        default.giveItems(swordItem());
+    }
+}
