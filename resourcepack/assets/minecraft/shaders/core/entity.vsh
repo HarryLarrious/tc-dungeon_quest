@@ -65,19 +65,30 @@ layout(location = 8) out vec4 rigView;
 void main() {
     vec3 pos = Position;
     float rigPart = 0.0;
+    bool persp = ProjMat[2][3] != 0.0;
+    // Camera-relative position of the vertex even when part of the entity's
+    // placement sits in ModelViewMat rather than in Position.
+    mat3 viewRot = mat3(ModelViewMat);
+    vec3 rel = persp ? inverse(viewRot) * (ModelViewMat * vec4(Position, 1.0)).xyz : Position;
+    bool viaMat = false;
     // perspective projection only (not GUI), and far below the camera
-    if (ProjMat[2][3] != 0.0 && Position.y < -512.0) {
-        rigPart = floor((512.0 - Position.y) / 1024.0);
+    if (persp && rel.y < -512.0) {
+        rigPart = floor((512.0 - rel.y) / 1024.0);
+        viaMat = Position.y >= -512.0;
+        pos = rel;
         pos.y += 1024.0 * rigPart;
     }
-    rigView = vec4(pos, rigPart > 0.0 ? 1.0 : (ProjMat[2][3] != 0.0 ? 2.0 : 0.0));
+    rigView = vec4(pos, rigPart > 0.0 ? 1.0 : (persp ? 2.0 : 0.0));
     // the head comes as part 6 so it can be found too; it's drawn as part 0
     if (rigPart == 6.0) {
         rigPart = 0.0;
         rigView.w = 1.25;   // DEBUG: mark the head
     }
+    if (viaMat) {
+        rigView.w = 1.1;    // DEBUG: found only through ModelViewMat
+    }
 
-    gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
+    gl_Position = rigView.w > 0.5 && rigView.w < 1.5 ? ProjMat * vec4(viewRot * pos, 1.0) : ProjMat * ModelViewMat * vec4(Position, 1.0);
 
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);

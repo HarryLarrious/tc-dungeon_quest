@@ -201,6 +201,9 @@ void main() {
     color.a = max(color.a, GlintAlpha);
     #endif
 
+    if (abs(rigView.w - 1.1) < 0.05) {
+        color = vec4(0.0, 1.0, 0.0, 1.0);   // DEBUG: placed through ModelViewMat
+    }
     if (ownHit) {
         color = vec4(1.0, 0.0, 0.0, 1.0);   // DEBUG
     }
