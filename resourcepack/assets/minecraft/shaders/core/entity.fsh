@@ -104,38 +104,6 @@ vec2 rigRemap(vec2 uv, int part) {
     return q / 64.0;
 }
 
-// Is camera-relative point p part of your own player body, seen in third
-// person? The game hides your body only from others (a disguise), so your
-// own client still draws it: in the inventory, where it should be, and in
-// the world, where the rig stands in for it. In third person your eyes sit on
-// the camera's centre line, up to 4 blocks ahead (closer when a wall is in
-// the way), so the body fills a vertical cylinder hanging from a point on that
-// line: 1.15 blocks around it (a cape blows back up to a block while you
-// move), from 1.9 below the eyes to 0.6 above. (In first person the game
-// doesn't draw your body at all.)
-bool ownBody(vec3 p) {
-    vec3 fwd = -vec3(ModelViewMat[0][2], ModelViewMat[1][2], ModelViewMat[2][2]);
-    // eye distances along the centre line that put p's height in range
-    float lo = 0.2;
-    float hi = 4.05;
-    if (abs(fwd.y) > 0.001) {
-        float a = (p.y - 0.6) / fwd.y;
-        float b = (p.y + 1.9) / fwd.y;
-        lo = max(lo, min(a, b));
-        hi = min(hi, max(a, b));
-    } else if (p.y < -1.9 || p.y > 0.6) {
-        return false;
-    }
-    if (lo > hi) {
-        return false;
-    }
-    // the closest the centre line gets to p sideways, within that range
-    float f2 = dot(fwd.xz, fwd.xz);
-    float d = f2 > 0.000001 ? clamp(dot(p.xz, fwd.xz) / f2, lo, hi) : lo;
-    vec2 off = p.xz - fwd.xz * d;
-    return dot(off, off) < 1.15 * 1.15;
-}
-
 vec4 calculateFinalColor(vec4 color) {
     #ifndef NO_OVERLAY
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
@@ -170,10 +138,14 @@ void main() {
     if (rigView.w > 0.5 && rigView.w < 1.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
         discard;
     }
-    // your own player body (skin 64x64; cape, elytra and armor 64x32)
+    // every player body in the world: the rigs stand in for them. A player
+    // is drawn with their skin (64x64) and their cape, elytra and armor
+    // (64x32); the pack gives any mob the game uses with a texture of those
+    // sizes a double-size copy, so only players match. The GUI (inventory
+    // preview) isn't a world view and keeps them.
     if (rigView.w > 1.5) {
         ivec2 size = textureSize(Sampler0, 0);
-        if (size.x == 64 && (size.y == 64 || size.y == 32) && ownBody(rigView.xyz)) {
+        if (size.x == 64 && (size.y == 64 || size.y == 32)) {
             discard;
         }
     }

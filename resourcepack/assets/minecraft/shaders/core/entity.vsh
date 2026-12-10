@@ -11,7 +11,7 @@
 // the vertex back up, and pass k to the fragment shader inside the texture
 // coordinate (u + 2k). entity.fsh then maps the head texture onto the
 // matching body part of the skin, and hides your own rig in first person
-// and your own player body in the world.
+// and every player body in the world.
 
 #if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)
 #include <minecraft:light.glsl>

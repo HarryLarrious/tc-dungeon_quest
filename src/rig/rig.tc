@@ -1,6 +1,6 @@
 // Player rig: a 3D player model made of six item displays, each holding a
 // player head with the player's skin. Every player gets one: it rides the
-// player, whose own body is hidden (hidePlayerBody), so it moves with them,
+// player, whose body the pack hides (see hidePlayerBody), so it moves with them,
 // and a loop turns it with their body and swings its arms and legs as they walk.
 //
 // The resource pack (resourcepack/) turns each head into a body part:
@@ -13,7 +13,7 @@
 // head, k = 0, is moved down 1024 * 6 so the shader can find it too); the
 // pack's entity shader reads k back from that height, moves the part back up
 // and maps the matching body part of the skin onto the cube. It also hides
-// your own rig in first person, and your own player body in the world.
+// your own rig in first person, and every player body in the world.
 //
 // A rig faces away from its display yaw, so its yaw is the body yaw + 180.
 // Limbs are posed with the display's left rotation, which
@@ -121,20 +121,15 @@ function playerRig(): list[str] {
     return [];
 }
 
-/** Hide the player's own body from everyone else: they're disguised as a
-    barrier, which draws nothing, and don't see the disguise themselves.
-    Unlike Invisibility, this leaves the player visible to their own client,
-    so the inventory screen still shows them; the pack's entity shader drops
-    their body in the world (see entity.fsh), where the rig stands in.
-
-    Others see the disguise as a falling block, which carries its riders
-    0.98 blocks up instead of a player's 1.8, so it's shifted up by the
-    difference to keep everyone's rig on the ground. */
+/** Leave the player's body to the resource pack. Players stay plain visible
+    players: the pack's entity shader drops every player body in the world
+    (see entity.fsh), where the rigs stand in, while the inventory screen
+    still shows them. This clears what earlier versions used instead (an
+    Invisibility effect, then a barrier disguise), so a rig rides a real
+    player, 1.8 blocks up, on every screen. */
 function hidePlayerBody() {
     default.removePotionEffect(pot("Invisibility"));
-    default.disguiseAsBlock(item("barrier"));
-    default.setOwnDisguiseVisibility(visible="Disable");
-    default.shiftDisguiseVertically(rideHeight() - 0.98);
+    default.undisguise();
 }
 
 /** Hide the player's body and give them a fresh rig riding them. */
@@ -203,13 +198,18 @@ function turnHead(rig: list[str], axis: vec, angle: num, ticks: num) {
     }
     global "headAxis %uuid" = axis;
     global "headAngle %uuid" = angle;
+    // A head turned back to exactly straight (Euler 0, 0, 0 with
+    // interpolation) vanished until it turned again, so straight is sent as
+    // a turn too small to see.
+    line sendAxis = axis;
+    line sendAngle = angle;
+    if (num.abs(angle) < 0.05) {
+        sendAxis = vec(0, 1, 0);
+        sendAngle = 0.05;
+    }
     select entitiesByUUID(rig[1]);
     selectedEntity.setDisplayInterpolation(ticks, 0);
-    if (num.abs(angle) < 0.001) {
-        selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
-    } else {
-        selectedEntity.setDisplayRotationFromAxisAngle(axis, angle);
-    }
+    selectedEntity.setDisplayRotationFromAxisAngle(sendAxis, sendAngle);
     select reset;
 }
 
