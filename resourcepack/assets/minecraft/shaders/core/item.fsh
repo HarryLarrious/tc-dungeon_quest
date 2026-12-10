@@ -38,6 +38,7 @@ layout(location = 5) in vec2 texCoord0;
 layout(location = 6) in vec2 texCoordGlint;
 #endif
 layout(location = 7) flat in vec4 rawColor;
+layout(location = 8) in vec4 rigView;
 
 #ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
@@ -111,6 +112,12 @@ vec4 calculateFinalColor(vec4 color) {
 #endif
 
 void main() {
+    // your own rig's sword in first person (see entity.fsh): the camera is at
+    // your eyes, so drop rig parts near its vertical line. The blade reaches
+    // further out than the body, so the radius is wider.
+    if (rigView.w > 0.5 && length(rigView.xz) < 1.8 && rigView.y > -2.4 && rigView.y < 0.6) {
+        discard;
+    }
     vec4 color = texture(Sampler0, texCoord0);
     ivec4 t = ivec4(round(color * 255.0));
     bool digits = t.a == 255 && t.r >= 200 && t.r < 236 && t.g >= 240 && t.g < 248 && t.b >= 160 && t.b < 164;

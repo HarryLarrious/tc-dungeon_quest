@@ -36,11 +36,17 @@ function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
             }
             continue;
         }
+        line t = vec(num.parse(v[2] as str), num.parse(v[3] as str) - rideHeight() - 1024 * marker, num.parse(v[4] as str));
+        line axis = vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str));
+        line angle = num.parse(v[8] as str);
         select entitiesByUUID(rig[k + 1]);
         selectedEntity.setDisplayInterpolation(ticks, 0);
-        selectedEntity.setDisplayTranslation(num.parse(v[2] as str), num.parse(v[3] as str) - rideHeight() - 1024 * marker, num.parse(v[4] as str));
-        selectedEntity.setDisplayRotationFromAxisAngle(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), num.parse(v[8] as str));
+        selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
+        selectedEntity.setDisplayRotationFromAxisAngle(axis, angle);
         select reset;
+        if (k == 2) {
+            poseRigSword(t, axis, angle, ticks);   // the sword stays in the right hand
+        }
     }
 }
 
@@ -58,6 +64,9 @@ function restRig(rig: list[str], ticks: num) {
         selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
         selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
         select reset;
+        if (i == 3) {
+            poseRigSword(t, vec(0, 1, 0), 0, ticks);
+        }
     }
 }
 

@@ -26,6 +26,11 @@
 // pose), so in their own view their rig sinks 0.3 blocks while they hold
 // sneak.
 //
+// A seventh display, the rig's sword (dq:sword_held, see src/items/sword.tc),
+// rides along too. It copies the right arm's translation and rotation, so it
+// stays in the fist, and is only drawn (scale 1) while the player holds the
+// sword. It is pushed down 1024 * 7 and found by the pack's item shader.
+//
 //   @model   rebuild your rig
 
 declare global "rig %uuid": list[str];
@@ -33,6 +38,7 @@ declare global "rig %uuid": list[str];
 declare global "headT %uuid": vec;
 declare global "headAxis %uuid": vec;
 declare global "headAngle %uuid": num;
+declare global "rigSword %uuid": str;
 
 /** Pivot of each part in blocks, relative to the rig's feet (index = part + 1).
     In the display's own frame the rig's right side is +x. */
@@ -110,6 +116,58 @@ function removeRig(rig: list[str]) {
     select entitiesByUUID(rig);
     selectedEntity.remove();
     select reset;
+    line sword = rigSword();
+    if (sword != "") {
+        select entitiesByUUID(sword);
+        selectedEntity.remove();
+        select reset;
+    }
+    global "rigSword %uuid" = "";
+}
+
+/** UUID of the player's rig sword display, or "" if there is none. */
+function rigSword(): str {
+    if (var.isType(global "rigSword %uuid", type="String")) {
+        return global "rigSword %uuid" as str;
+    }
+    return "";
+}
+
+/** Translation of the rig sword for a right-arm translation `t` (as the
+    arm gets it, already pushed down 1024 * 2): the same place, pushed down
+    1024 * 7 instead. */
+function swordTranslation(t: vec): vec {
+    return vec(t.x, t.y - 1024 * 5, t.z);
+}
+
+/** Spawn the rig sword at `at`, posed like a resting right arm, hidden
+    (scale 0) until the player holds the sword. */
+function spawnRigSword(at: loc): str {
+    game.spawnItemDisplay(at, swordHeldItem());
+    line t = swordTranslation(partTranslation(2));
+    lastEntity.setDisplayTranslation(t.x, t.y, t.z);
+    lastEntity.setDisplayScale(vec(0, 0, 0));
+    lastEntity.setDisplayTeleportDuration(1);
+    return lastEntity.uuid;
+}
+
+/** Pose the rig sword like the right arm: translation `t` (the arm's) and
+    rotation `angle` degrees about `axis`, over `ticks` ticks. */
+function poseRigSword(t: vec, axis: vec, angle: num, ticks: num) {
+    line sword = rigSword();
+    if (sword == "") {
+        return;
+    }
+    line st = swordTranslation(t);
+    select entitiesByUUID(sword);
+    selectedEntity.setDisplayInterpolation(ticks, 0);
+    selectedEntity.setDisplayTranslation(st.x, st.y, st.z);
+    if (num.abs(angle) < 1) {
+        selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
+    } else {
+        selectedEntity.setDisplayRotationFromAxisAngle(axis, angle);
+    }
+    select reset;
 }
 
 /** The player's rig, or [] if they have none (the variable is 0, not a
@@ -140,10 +198,15 @@ function equipRig() {
     at.yaw = default.location.yaw + 180;
     line rig = spawnRig(at, default.uuid);
     global "rig %uuid" = rig;
+    line sword = spawnRigSword(at);
+    global "rigSword %uuid" = sword;
     global "headT %uuid" = partTranslation(0);
     global "headAxis %uuid" = vec(0, 1, 0);
     global "headAngle %uuid" = 0;
     select entitiesByUUID(rig);
+    selectedEntity.ride(default.uuid);
+    select reset;
+    select entitiesByUUID(sword);
     selectedEntity.ride(default.uuid);
     select reset;
 }
@@ -158,6 +221,12 @@ function remountRig() {
     select entitiesByUUID(rig);
     selectedEntity.ride(default.uuid);
     select reset;
+    line sword = rigSword();
+    if (sword != "") {
+        select entitiesByUUID(sword);
+        selectedEntity.ride(default.uuid);
+        select reset;
+    }
 }
 
 /** Angle in degrees -> -180..180. */
@@ -260,6 +329,7 @@ function rigLoop() {
     line frame = 0;
     line step = 2;
     line wait_ = 0;
+    line swordShown = 0;
     repeat {
         line rig = playerRig();
         if (rig.len() == 6) {
@@ -283,7 +353,25 @@ function rigLoop() {
                 select entitiesByUUID(rig);
                 selectedEntity.setRotation(0, wrap180(bodyYaw + 180));
                 select reset;
+                if (rigSword() != "") {
+                    select entitiesByUUID(rigSword());
+                    selectedEntity.setRotation(0, wrap180(bodyYaw + 180));
+                    select reset;
+                }
                 sentYaw = bodyYaw;
+            }
+
+            // the rig's sword: drawn only while the player holds the sword
+            line holding = 0;
+            if (default.isHoldingItem(swordItem(), hand="Main hand")) {
+                holding = 1;
+            }
+            if (holding != swordShown && rigSword() != "") {
+                swordShown = holding;
+                select entitiesByUUID(rigSword());
+                selectedEntity.setDisplayInterpolation(0, 0);
+                selectedEntity.setDisplayScale(vec(holding, holding, holding));
+                select reset;
             }
 
             // head: where the player looks, relative to the body
