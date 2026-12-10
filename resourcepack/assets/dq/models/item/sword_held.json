@@ -72,6 +72,15 @@
           "texture": "#sword",
           "rotation": 90
         }
+      },
+      "rotation": {
+        "angle": -25,
+        "axis": "x",
+        "origin": [
+          8,
+          -2.4,
+          8
+        ]
       }
     },
     {
@@ -142,6 +151,15 @@
           "texture": "#sword",
           "rotation": 90
         }
+      },
+      "rotation": {
+        "angle": -25,
+        "axis": "x",
+        "origin": [
+          8,
+          -2.4,
+          8
+        ]
       }
     },
     {
@@ -212,6 +230,15 @@
           "texture": "#sword",
           "rotation": 90
         }
+      },
+      "rotation": {
+        "angle": -25,
+        "axis": "x",
+        "origin": [
+          8,
+          -2.4,
+          8
+        ]
       }
     },
     {
@@ -282,6 +309,15 @@
           "texture": "#sword",
           "rotation": 90
         }
+      },
+      "rotation": {
+        "angle": -25,
+        "axis": "x",
+        "origin": [
+          8,
+          -2.4,
+          8
+        ]
       }
     },
     {
@@ -352,6 +388,15 @@
           "texture": "#sword",
           "rotation": 90
         }
+      },
+      "rotation": {
+        "angle": -25,
+        "axis": "x",
+        "origin": [
+          8,
+          -2.4,
+          8
+        ]
       }
     },
     {
@@ -422,6 +467,15 @@
           "texture": "#sword",
           "rotation": 90
         }
+      },
+      "rotation": {
+        "angle": -25,
+        "axis": "x",
+        "origin": [
+          8,
+          -2.4,
+          8
+        ]
       }
     }
   ]

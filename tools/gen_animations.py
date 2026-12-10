@@ -43,6 +43,12 @@ OUT = ROOT / "src/generated/animations.tc"
 # the others (R6). A key's rot is Euler XYZ in degrees, its pos an offset in
 # blocks from the joint's rest position.
 PART_IDS = ["head", "torso", "rightArm", "leftArm", "rightLeg", "leftLeg"]
+# Part 6 is the held sword (src/rig/rig.tc), for clips with a "sword" track:
+# its key rot is a wrist turn (Euler XYZ) about the right fist, which sits
+# SWORD_FIST below the arm's anchor. Without that track the sword just
+# follows the right arm.
+SWORD = 6
+SWORD_FIST = (0, -10.4 / 16, 0)
 REST = {
     "torso": (0, 1.125, 0), "head": (0, 0.375, 0),
     "rightArm": (0.375, 0.375, 0), "leftArm": (-0.375, 0.375, 0),
@@ -154,6 +160,21 @@ def bake(anim):
             angle = math.degrees(2 * math.acos(min(1.0, q[3])))
             axis = [0, 1, 0] if s < 1e-5 else [q[0] / s, q[1] / s, q[2] / s]
             frame[idx] = [round(c, 5) for c in (*v, *axis, angle)]
+        if "sword" in tracks:
+            rot, _ = sample(tracks["sword"], t)
+            ax, ay, az, angle = frame[2][3:7]
+            half = math.radians(angle) / 2
+            qa = (ax * math.sin(half), ay * math.sin(half), az * math.sin(half), math.cos(half))
+            va = frame[2][0:3]
+            q = q_mul(qa, q_euler_xyz(*rot))
+            fa, fs = q_rot(qa, SWORD_FIST), q_rot(q, SWORD_FIST)
+            v = tuple(va[i] + fa[i] - fs[i] for i in range(3))   # keep the fist where it is
+            if q[3] < 0:
+                q = tuple(-c for c in q)
+            s = math.sqrt(max(0.0, 1 - q[3] * q[3]))
+            angle = math.degrees(2 * math.acos(min(1.0, q[3])))
+            axis = [0, 1, 0] if s < 1e-5 else [q[0] / s, q[1] / s, q[2] / s]
+            frame.append([round(c, 5) for c in (*v, *axis, angle)])
         frames.append(frame)
     return {"step": step, "frames": frames}
 
@@ -171,16 +192,19 @@ def part_text(k, v):
 
 def frames_of(anim):
     baked = anim.get("baked") or bake(anim)
-    only = {PART_IDS.index(p) for p in anim["parts"]} if anim.get("parts") else set(range(6))
+    ids = PART_IDS + ["sword"]
+    only = {ids.index(p) for p in anim["parts"]} if anim.get("parts") else set(range(6))
     out = [f'{baked["step"]},{1 if anim.get("loop") else 0}']
-    last = [None] * 6
+    last = [None] * 7
     for frame in baked["frames"]:
         parts = []
         for k, v in enumerate(frame):
             if k not in only:
                 continue
             txt = part_text(k, v)
-            if txt != last[k]:
+            # the right arm poses the sword too, so the sword's own pose
+            # goes out again after it
+            if txt != last[k] or (k == SWORD and any(p.startswith("2,") for p in parts)):
                 parts.append(txt)
                 last[k] = txt
         out.append(";".join(parts))

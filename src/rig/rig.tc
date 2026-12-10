@@ -340,6 +340,8 @@ function rigLoop() {
     line ovWait = 0;
     line ovEnded = 0;
     line swinging = 0;
+    line combo = 0;                  // next clip of the swing combo
+    line sinceSwing = 1000;          // ticks since the last swing started
     repeat {
         line rig = playerRig();
         if (rig.len() == 6) {
@@ -422,10 +424,21 @@ function rigLoop() {
                 // its swing when one is asked for
                 line set = animSetFor(default.mainHandItem.getModel());
                 line startSwing: str = "";
+                sinceSwing += 1;
                 if (global "swingReq %uuid" == 1) {
-                    global "swingReq %uuid" = 0;
-                    if (swinging == 0 || ovFrame > 3) {
-                        startSwing = overrideClip(set, "swing_" + state);
+                    // chain once the last one has struck (its recovery); a
+                    // click before that waits for it
+                    if (swinging == 0 || ovFrame > ovFrames.len() - 7) {
+                        global "swingReq %uuid" = 0;
+                        line clips = overrideClip(set, "swing_" + state);
+                        if (clips != "") {
+                            if (sinceSwing > comboReset()) {
+                                combo = 0;
+                            }
+                            startSwing = comboClip(clips, combo);
+                            combo += 1;
+                            sinceSwing = 0;
+                        }
                     }
                 }
                 line wantOv: str = ovName;
@@ -498,8 +511,11 @@ function rigLoop() {
                     ovWait -= 1;
                     if (ovWait <= 0) {
                         line ovTicks = ovStep;
-                        if (ovFrame == 1 && swinging == 0) {
+                        if (ovFrame == 1) {
                             ovTicks = 3;   // blend in a carry pose
+                            if (swinging == 1) {
+                                ovTicks = 2;   // a swing from wherever the last one left off
+                            }
                         }
                         applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, 1);
                         ovFrame += 1;

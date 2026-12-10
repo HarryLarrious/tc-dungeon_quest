@@ -22,7 +22,7 @@ function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
     applyAnimFrameExcept(rig, frame, ticks, lookHead, none);
 }
 
-/** applyAnimFrame, leaving out the parts in `skip` (part numbers 0-5: an
+/** applyAnimFrame, leaving out the parts in `skip` (part numbers 0-6: an
     override clip drives them, see src/rig/overrides.tc). */
 function applyAnimFrameExcept(rig: list[str], frame: str, ticks: num, lookHead: num, skip: list[num]) {
     if (frame == "") {
@@ -32,6 +32,13 @@ function applyAnimFrameExcept(rig: list[str], frame: str, ticks: num, lookHead: 
         line v: list = (part as str).split(",");
         line k = num.parse(v[1] as str);
         if (skip.find(k) > 0) {
+            continue;
+        }
+        if (k == 6) {
+            // the sword with its own wrist turn (it sits at the right arm's
+            // anchor; poseRigSword moves it to its marker)
+            line ts = vec(num.parse(v[2] as str), num.parse(v[3] as str) - rideHeight() - 1024 * 2, num.parse(v[4] as str));
+            poseRigSword(ts, vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), num.parse(v[8] as str), ticks);
             continue;
         }
         line marker = k;
@@ -66,10 +73,17 @@ function restRig(rig: list[str], ticks: num) {
     restRigParts(rig, [0, 1, 2, 3, 4, 5], ticks);
 }
 
-/** Parts `parts` (part numbers 0-5) back to standing over `ticks` ticks. */
+/** Parts `parts` (part numbers 0-5) back to standing over `ticks` ticks
+    (6, the sword, goes with the right arm). */
 function restRigParts(rig: list[str], parts: list[num], ticks: num) {
     for (line p of parts) {
         line k: num = p as num;
+        if (k == 6) {
+            if (parts.find(2) == 0) {
+                poseRigSword(partTranslation(2), vec(0, 1, 0), 0, ticks);
+            }
+            continue;
+        }
         if (k == 0) {
             moveHead(rig, partTranslation(0), ticks);
             continue;

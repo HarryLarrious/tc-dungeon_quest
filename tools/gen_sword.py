@@ -27,6 +27,9 @@ LEFT_HAND = 3.5       # left fist, below it (two-handed grip)
 # the rig's right hand in the arm display's frame (pivot at the shoulder,
 # arm hanging to -y, facing -z), in pixels from the model centre
 HAND_Y = -10.4
+# the blade leans this far up out of the fist (towards the shoulder), like
+# a real grip: with the arms low the sword still points forward and up.
+WRIST_TILT = 25
 
 #        name     p0    p1    width thick  texture region
 PIECES = [
@@ -132,7 +135,10 @@ def held_model():
         z0 = 8 + (p0 - HAND)
         z1 = 8 + (p1 - HAND)
         y = 8 + HAND_Y
-        els.append(element([8 - t / 2, y - w / 2, z0], [8 + t / 2, y + w / 2, z1], "z", reg))
+        e = element([8 - t / 2, y - w / 2, z0], [8 + t / 2, y + w / 2, z1], "z", reg)
+        # tip up: a turn about x through the fist (the blade runs along +z)
+        e["rotation"] = {"angle": -WRIST_TILT, "axis": "x", "origin": [8, r(y), 8]}
+        els.append(e)
     return {"textures": {"sword": "dq:item/sword", "particle": "dq:item/sword"}, "elements": els}
 
 
