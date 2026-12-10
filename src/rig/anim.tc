@@ -18,12 +18,22 @@ declare global "animating %uuid": num;
     `lookHead` 1 the head keeps its rotation (rigLoop turns it to where the
     player looks) and only takes the frame's position. */
 function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
+    line none: list[num] = [];
+    applyAnimFrameExcept(rig, frame, ticks, lookHead, none);
+}
+
+/** applyAnimFrame, leaving out the parts in `skip` (part numbers 0-5: an
+    override clip drives them, see src/rig/overrides.tc). */
+function applyAnimFrameExcept(rig: list[str], frame: str, ticks: num, lookHead: num, skip: list[num]) {
     if (frame == "") {
         return;
     }
     for (line part of frame.split(";")) {
         line v: list = (part as str).split(",");
         line k = num.parse(v[1] as str);
+        if (skip.find(k) > 0) {
+            continue;
+        }
         line marker = k;
         if (k == 0) {
             marker = 6;
@@ -53,21 +63,38 @@ function applyAnimFrame(rig: list[str], frame: str, ticks: num, lookHead: num) {
 /** Every part back to standing over `ticks` ticks (the head only moves back
     into place; rigLoop turns it to where the player looks). */
 function restRig(rig: list[str], ticks: num) {
-    moveHead(rig, partTranslation(0), ticks);
-    repeat (line i to 6) {
-        if (i == 1) {
-            continue;   // the head, above
+    restRigParts(rig, [0, 1, 2, 3, 4, 5], ticks);
+}
+
+/** Parts `parts` (part numbers 0-5) back to standing over `ticks` ticks. */
+function restRigParts(rig: list[str], parts: list[num], ticks: num) {
+    for (line p of parts) {
+        line k: num = p as num;
+        if (k == 0) {
+            moveHead(rig, partTranslation(0), ticks);
+            continue;
         }
-        line t = partTranslation(i - 1);
-        select entitiesByUUID(rig[i]);
+        line t = partTranslation(k);
+        select entitiesByUUID(rig[k + 1]);
         selectedEntity.setDisplayInterpolation(ticks, 0);
         selectedEntity.setDisplayTranslation(t.x, t.y, t.z);
         selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
         select reset;
-        if (i == 3) {
+        if (k == 2) {
             poseRigSword(t, vec(0, 1, 0), 0, ticks);
         }
     }
+}
+
+/** Part numbers 0-5 that are not in `parts`. */
+function otherParts(parts: list[num]): list[num] {
+    line out: list[num] = [];
+    repeat (line i to 6) {
+        if (parts.find(i - 1) == 0) {
+            out.append(i - 1);
+        }
+    }
+    return out;
 }
 
 /** Play animation `name` on the player's rig (runs in the calling thread

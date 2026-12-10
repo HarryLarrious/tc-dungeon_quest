@@ -27,6 +27,7 @@ function giveCaptureWand() {
 }
 
 playerevent leftClick {
+    requestSwing();   // the rig swings what it holds (src/rig/overrides.tc)
     if (default.isHoldingItem(captureWand(), hand="Main hand")) {
         event.cancel();
         line l = event.blockLocation;

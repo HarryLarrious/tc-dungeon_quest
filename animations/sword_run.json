@@ -1,0 +1,63 @@
+{
+ "name": "sword_run",
+ "length": 12,
+ "loop": true,
+ "step": 2,
+ "parts": [
+  "rightArm"
+ ],
+ "tracks": {
+  "head": [],
+  "torso": [],
+  "rightArm": [
+   {
+    "t": 0,
+    "rot": [
+     40,
+     0,
+     6
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 6,
+    "rot": [
+     55,
+     0,
+     6
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 12,
+    "rot": [
+     40,
+     0,
+     6
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   }
+  ],
+  "leftArm": [],
+  "rightLeg": [],
+  "leftLeg": []
+ }
+}

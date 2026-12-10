@@ -1,0 +1,140 @@
+{
+ "name": "sword_swing",
+ "length": 10,
+ "loop": false,
+ "step": 1,
+ "parts": [
+  "torso",
+  "rightArm"
+ ],
+ "tracks": {
+  "head": [],
+  "torso": [
+   {
+    "t": 0,
+    "rot": [
+     0,
+     0,
+     0
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Quad",
+    "dir": "Out"
+   },
+   {
+    "t": 3,
+    "rot": [
+     0,
+     -20,
+     0
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Quad",
+    "dir": "In"
+   },
+   {
+    "t": 6,
+    "rot": [
+     0,
+     25,
+     0
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 10,
+    "rot": [
+     0,
+     0,
+     0
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   }
+  ],
+  "rightArm": [
+   {
+    "t": 0,
+    "rot": [
+     30,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Quad",
+    "dir": "Out"
+   },
+   {
+    "t": 3,
+    "rot": [
+     160,
+     0,
+     25
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Quad",
+    "dir": "In"
+   },
+   {
+    "t": 6,
+    "rot": [
+     20,
+     0,
+     -45
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 10,
+    "rot": [
+     30,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   }
+  ],
+  "leftArm": [],
+  "rightLeg": [],
+  "leftLeg": []
+ }
+}

@@ -1,0 +1,63 @@
+{
+ "name": "sword_walk",
+ "length": 20,
+ "loop": true,
+ "step": 2,
+ "parts": [
+  "rightArm"
+ ],
+ "tracks": {
+  "head": [],
+  "torso": [],
+  "rightArm": [
+   {
+    "t": 0,
+    "rot": [
+     26,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 10,
+    "rot": [
+     38,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 20,
+    "rot": [
+     26,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   }
+  ],
+  "leftArm": [],
+  "rightLeg": [],
+  "leftLeg": []
+ }
+}

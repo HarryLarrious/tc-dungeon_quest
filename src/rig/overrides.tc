@@ -1,0 +1,87 @@
+// Animation overrides: what the rig does with something in its hand.
+//
+// The rig always plays a base animation for how the player moves (rigLoop,
+// src/rig/rig.tc): standing, "walk" or "sprint". An override set swaps in
+// its own clips for some parts while the player holds a matching item:
+//
+//   idle  walk  run                        carrying it, by movement
+//   swing_idle  swing_walk  swing_run      swinging it (left click or a hit)
+//
+// A clip only drives the parts listed in its file's "parts" (for example
+// just the right arm), and the base keeps driving the rest, so the legs
+// still walk while the arm holds a sword up. A swing plays once and then
+// the carry clip comes back.
+//
+// Missing slots fall back: run -> walk -> idle, swing_run / swing_walk ->
+// swing_idle; a set with no clip for a slot leaves it to the base.
+//
+// To add one: make the clips in the animation editor (python3
+// tools/anim_editor.py), set "parts" in their files, run
+// tools/gen_animations.py, then name them below.
+
+declare global "swingReq %uuid": num;
+
+/** Override set for a held item, by its model; "" for none. */
+function animSetFor(model: str): str {
+    if (model == "dq:sword") {
+        return "sword";
+    }
+    return "";
+}
+
+/** Clip name for `slot` of override set `set`, or "" if the set has none. */
+function animSetSlot(set: str, slot: str): str {
+    if (set == "sword") {
+        if (slot == "idle") {
+            return "sword_idle";
+        } else if (slot == "walk") {
+            return "sword_walk";
+        } else if (slot == "run") {
+            return "sword_run";
+        } else if (slot == "swing_idle") {
+            return "sword_swing";
+        }
+    }
+    return "";
+}
+
+/** Clip to play for `slot` of `set`, with the fallbacks; "" for none. */
+function overrideClip(set: str, slot: str): str {
+    if (set == "") {
+        return "";
+    }
+    line order: list[str] = [slot];
+    if (slot == "run") {
+        order = ["run", "walk", "idle"];
+    } else if (slot == "walk") {
+        order = ["walk", "idle"];
+    } else if (slot == "swing_run" || slot == "swing_walk") {
+        order = [slot, "swing_idle"];
+    }
+    for (line s of order) {
+        line name = animSetSlot(set, s as str);
+        if (name != "" && animFrames(name).len() >= 2) {
+            return name;
+        }
+    }
+    return "";
+}
+
+/** Part numbers (0-5) a clip drives: the parts in its first frame, which
+    holds every part the clip has. */
+function clipParts(frames: list[str]): list[num] {
+    line out: list[num] = [];
+    for (line part of (frames[2] as str).split(";")) {
+        out.append(num.parse(((part as str).split(","))[1] as str));
+    }
+    return out;
+}
+
+/** Ask the rig to swing what it holds (picked up by rigLoop). */
+function requestSwing() {
+    global "swingReq %uuid" = 1;
+}
+
+playerevent damageEntity {
+    requestSwing();
+}

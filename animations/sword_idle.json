@@ -1,0 +1,63 @@
+{
+ "name": "sword_idle",
+ "length": 40,
+ "loop": true,
+ "step": 4,
+ "parts": [
+  "rightArm"
+ ],
+ "tracks": {
+  "head": [],
+  "torso": [],
+  "rightArm": [
+   {
+    "t": 0,
+    "rot": [
+     30,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 20,
+    "rot": [
+     34,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   },
+   {
+    "t": 40,
+    "rot": [
+     30,
+     0,
+     4
+    ],
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "ease": "Sine",
+    "dir": "InOut"
+   }
+  ],
+  "leftArm": [],
+  "rightLeg": [],
+  "leftLeg": []
+ }
+}

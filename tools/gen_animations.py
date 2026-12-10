@@ -17,14 +17,145 @@ Each animation becomes a list of strings: the first is "step,loop", then one
 per frame with only the parts that changed since the previous frame:
 
     "k,tx,ty,tz,ax,ay,az,angle;k,..."
+
+An animation with a "parts" list (part ids as in the editor: "head",
+"torso", "rightArm", "leftArm", "rightLeg", "leftLeg") only drives those
+parts: the others are left out of its frames. That is what an override clip
+uses (src/rig/overrides.tc): it plays on top of the walk / run / standing
+base, which keeps driving every part the clip leaves out.
+
+An animation saved without "baked" frames (written by hand or by a script
+rather than the editor) is baked here, the same way the editor does it.
 """
 import json
+import math
 import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ANIMS = ROOT / "animations"
 OUT = ROOT / "src/generated/animations.tc"
+
+
+# ----------------------------------------------------------------- bake ----
+# The editor's rig (tools/anim_editor/index.html): feet at the origin, face
+# towards -z, right side +x. The torso joint sits at its centre and carries
+# the others (R6). A key's rot is Euler XYZ in degrees, its pos an offset in
+# blocks from the joint's rest position.
+PART_IDS = ["head", "torso", "rightArm", "leftArm", "rightLeg", "leftLeg"]
+REST = {
+    "torso": (0, 1.125, 0), "head": (0, 0.375, 0),
+    "rightArm": (0.375, 0.375, 0), "leftArm": (-0.375, 0.375, 0),
+    "rightLeg": (0.125, -0.375, 0), "leftLeg": (-0.125, -0.375, 0),
+}
+EASE_IN = {
+    "Linear": lambda t: t,
+    "Constant": lambda t: 1.0 if t >= 1 else 0.0,
+    "Sine": lambda t: 1 - math.cos(t * math.pi / 2),
+    "Quad": lambda t: t * t,
+    "Cubic": lambda t: t ** 3,
+    "Quart": lambda t: t ** 4,
+    "Quint": lambda t: t ** 5,
+    "Expo": lambda t: 0.0 if t == 0 else 2 ** (10 * t - 10),
+    "Circ": lambda t: 1 - math.sqrt(max(0.0, 1 - t * t)),
+    "Back": lambda t: 2.70158 * t ** 3 - 1.70158 * t * t,
+    "Elastic": lambda t: t if t in (0, 1) else -(2 ** (10 * t - 10)) * math.sin((t * 10 - 10.75) * (2 * math.pi / 3)),
+    "Bounce": lambda t: 1 - _bounce_out(1 - t),
+}
+
+
+def _bounce_out(t):
+    n, d = 7.5625, 2.75
+    if t < 1 / d:
+        return n * t * t
+    if t < 2 / d:
+        t -= 1.5 / d
+        return n * t * t + 0.75
+    if t < 2.5 / d:
+        t -= 2.25 / d
+        return n * t * t + 0.9375
+    t -= 2.625 / d
+    return n * t * t + 0.984375
+
+
+def ease(style, direction, t):
+    f = EASE_IN.get(style, EASE_IN["Linear"])
+    if style in ("Linear", "Constant") or direction == "In":
+        return f(t)
+    if direction == "Out":
+        return 1 - f(1 - t)
+    return f(t * 2) / 2 if t < 0.5 else 1 - f((1 - t) * 2) / 2
+
+
+def sample(keys, t):
+    if not keys:
+        return [0, 0, 0], [0, 0, 0]
+    if t <= keys[0]["t"]:
+        return list(keys[0]["rot"]), list(keys[0]["pos"])
+    if t >= keys[-1]["t"]:
+        return list(keys[-1]["rot"]), list(keys[-1]["pos"])
+    i = 0
+    while keys[i + 1]["t"] <= t:
+        i += 1
+    a, b = keys[i], keys[i + 1]
+    e = ease(a.get("ease", "Linear"), a.get("dir", "InOut"), (t - a["t"]) / (b["t"] - a["t"]))
+    mix = lambda x, y: [v + (y[n] - v) * e for n, v in enumerate(x)]
+    return mix(a["rot"], b["rot"]), mix(a["pos"], b["pos"])
+
+
+def q_euler_xyz(rx, ry, rz):
+    """three.js Quaternion.setFromEuler, order XYZ (degrees in)."""
+    c1, c2, c3 = (math.cos(math.radians(a) / 2) for a in (rx, ry, rz))
+    s1, s2, s3 = (math.sin(math.radians(a) / 2) for a in (rx, ry, rz))
+    return (s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3,
+            c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3)
+
+
+def q_mul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def q_rot(q, v):
+    x, y, z, w = q
+    vx, vy, vz = v
+    tx, ty, tz = 2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)
+    return (vx + w * tx + y * tz - z * ty, vy + w * ty + z * tx - x * tz, vz + w * tz + x * ty - y * tx)
+
+
+def bake(anim):
+    """The editor's bake(): every part at every `step` ticks."""
+    step, length = anim.get("step", 2), anim["length"]
+    tracks = anim["tracks"]
+    frames = []
+    for f in range(math.ceil(length / step) + 1):
+        t = min(f * step, length)
+        local = {}
+        for pid in PART_IDS:
+            rot, pos = sample(tracks.get(pid, []), t)
+            local[pid] = (q_euler_xyz(*rot), tuple(REST[pid][i] + pos[i] for i in range(3)))
+        tq, tp = local["torso"]
+        frame = [None] * 6
+        for idx, pid in enumerate(PART_IDS):
+            if pid == "torso":
+                q = tq
+                v = tuple(tp[i] + q_rot(tq, (0, 0.375, 0))[i] for i in range(3))   # anchor: the neck
+            else:
+                lq, lp = local[pid]
+                q = q_mul(tq, lq)
+                v = tuple(tp[i] + q_rot(tq, lp)[i] for i in range(3))
+            n = math.sqrt(sum(c * c for c in q))
+            q = tuple(c / n for c in q)
+            if q[3] < 0:
+                q = tuple(-c for c in q)
+            s = math.sqrt(max(0.0, 1 - q[3] * q[3]))
+            angle = math.degrees(2 * math.acos(min(1.0, q[3])))
+            axis = [0, 1, 0] if s < 1e-5 else [q[0] / s, q[1] / s, q[2] / s]
+            frame[idx] = [round(c, 5) for c in (*v, *axis, angle)]
+        frames.append(frame)
+    return {"step": step, "frames": frames}
 
 
 def fmt(x, places):
@@ -39,12 +170,15 @@ def part_text(k, v):
 
 
 def frames_of(anim):
-    baked = anim["baked"]
+    baked = anim.get("baked") or bake(anim)
+    only = {PART_IDS.index(p) for p in anim["parts"]} if anim.get("parts") else set(range(6))
     out = [f'{baked["step"]},{1 if anim.get("loop") else 0}']
     last = [None] * 6
     for frame in baked["frames"]:
         parts = []
         for k, v in enumerate(frame):
+            if k not in only:
+                continue
             txt = part_text(k, v)
             if txt != last[k]:
                 parts.append(txt)
@@ -57,8 +191,8 @@ def main():
     anims = []
     for path in sorted(ANIMS.glob("*.json")):
         anim = json.loads(path.read_text())
-        if "baked" not in anim:
-            print(f"skipping {path.name}: no baked frames (save it from the editor)", file=sys.stderr)
+        if "baked" not in anim and "tracks" not in anim:
+            print(f"skipping {path.name}: no keyframes", file=sys.stderr)
             continue
         anims.append((path.stem, frames_of(anim)))
 

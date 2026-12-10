@@ -330,6 +330,16 @@ function rigLoop() {
     line step = 2;
     line wait_ = 0;
     line swordShown = 0;
+    // override layer (src/rig/overrides.tc): a clip on top of the base
+    line ovName: str = "";
+    line ovFrames: list[str] = [];
+    line ovMask: list[num] = [];
+    line ovFrame = 0;
+    line ovStep = 2;
+    line ovLoop = 0;
+    line ovWait = 0;
+    line ovEnded = 0;
+    line swinging = 0;
     repeat {
         line rig = playerRig();
         if (rig.len() == 6) {
@@ -393,18 +403,73 @@ function rigLoop() {
 
             if (global "animating %uuid" == 1) {
                 current = "";        // restart the movement animation afterwards
+                ovName = "";
+                ovMask = [];
+                swinging = 0;
             } else {
                 line want: str = "";
+                line state: str = "idle";
                 if (amount > 0.15) {
                     want = "walk";
+                    state = "walk";
                     if (default.isSprinting()) {
                         want = "sprint";
+                        state = "run";
                     }
                 }
+
+                // override layer: the held item's clip for this movement, or
+                // its swing when one is asked for
+                line set = animSetFor(default.mainHandItem.getModel());
+                line startSwing: str = "";
+                if (global "swingReq %uuid" == 1) {
+                    global "swingReq %uuid" = 0;
+                    if (swinging == 0 || ovFrame > 3) {
+                        startSwing = overrideClip(set, "swing_" + state);
+                    }
+                }
+                line wantOv: str = ovName;
+                if (startSwing != "") {
+                    wantOv = startSwing;
+                    swinging = 1;
+                } else if (swinging == 0) {
+                    wantOv = overrideClip(set, state);
+                }
+                if (wantOv != ovName || startSwing != "") {
+                    line oldMask: list[num] = ovMask;
+                    ovName = wantOv;
+                    ovEnded = 0;
+                    ovMask = [];
+                    if (ovName != "") {
+                        ovFrames = animFrames(ovName);
+                        line ovMeta: list = (ovFrames[1] as str).split(",");
+                        ovStep = num.parse(ovMeta[1] as str);
+                        ovLoop = num.parse(ovMeta[2] as str);
+                        ovFrame = 1;
+                        ovWait = 0;
+                        ovMask = clipParts(ovFrames);
+                    }
+                    // parts the old clip drove and the new one doesn't go
+                    // back to the base
+                    line freed: list[num] = [];
+                    for (line p of oldMask) {
+                        if (ovMask.find(p as num) == 0) {
+                            freed.append(p as num);
+                        }
+                    }
+                    if (freed.len() > 0) {
+                        if (current == "") {
+                            restRigParts(rig, freed, 4);
+                        } else {
+                            current = "?";   // restart the base: its first frame sets every part
+                        }
+                    }
+                }
+
                 if (want != current) {
                     current = want;
                     if (want == "") {
-                        restRig(rig, 4);
+                        restRigParts(rig, otherParts(ovMask), 4);
                     } else {
                         frames = animFrames(want);
                         line meta: list = (frames[1] as str).split(",");
@@ -420,12 +485,33 @@ function rigLoop() {
                         if (frame == 1) {
                             ticks = 3;   // blend in
                         }
-                        applyAnimFrame(rig, frames[frame + 1] as str, ticks, 1);
+                        applyAnimFrameExcept(rig, frames[frame + 1] as str, ticks, 1, ovMask);
                         frame += 1;
                         if (frame >= frames.len()) {
                             frame = 2;   // loops end on their first pose: go on from the second
                         }
                         wait_ = step;
+                    }
+                }
+
+                if (ovName != "" && ovEnded == 0) {
+                    ovWait -= 1;
+                    if (ovWait <= 0) {
+                        line ovTicks = ovStep;
+                        if (ovFrame == 1 && swinging == 0) {
+                            ovTicks = 3;   // blend in a carry pose
+                        }
+                        applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, 1);
+                        ovFrame += 1;
+                        ovWait = ovStep;
+                        if (ovFrame >= ovFrames.len()) {
+                            if (ovLoop == 1) {
+                                ovFrame = 2;
+                            } else {
+                                ovEnded = 1;      // a swing is over: the carry clip comes back
+                                swinging = 0;
+                            }
+                        }
                     }
                 }
             }
