@@ -28,7 +28,7 @@ HAND_Y = -10.4
 
 #        name     p0    p1    width thick  texture region
 PIECES = [
-    ("pommel", 0.0,  1.5,  2.0, 2.0, "gold"),
+    ("pommel", 0.0,  1.5,  2.0, 2.0, "pommel"),
     ("grip",   1.5,  5.5,  1.2, 1.2, "grip"),
     ("guard",  5.5,  6.5,  6.0, 2.0, "gold"),
     ("blade",  6.5,  15.0, 2.0, 0.8, "blade"),
@@ -39,7 +39,10 @@ PIECES = [
 # texture regions [u0, v0, u1, v1] (pixels of the 16x16 texture)
 SIDE = {"blade": [0, 0, 16, 5], "gold": [0, 8, 4, 12], "grip": [8, 8, 16, 12]}
 EDGE = {"blade": [0, 0, 16, 1], "gold": [4, 8, 8, 12], "grip": [8, 8, 16, 12]}
-END = {"blade": [0, 0, 1, 5], "gold": [0, 12, 2, 14], "grip": [8, 8, 10, 12]}
+END = {"blade": [0, 0, 1, 5], "gold": [0, 8, 4, 12], "grip": [8, 8, 10, 12],
+       "pommel": [0, 12, 2, 14]}   # the pommel's ends: gold ring and gem
+SIDE["pommel"] = SIDE["gold"]
+EDGE["pommel"] = EDGE["gold"]
 
 
 def texture():
