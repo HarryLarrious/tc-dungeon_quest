@@ -18,7 +18,7 @@ playerevent join {
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by
     // GitHub. Set here, not in startup: the game only starts again once the
     // plot empties, so a new URL set there would wait until then.
-    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/91e5f1e0d467d50e01867834bc0fc754d5f7eed0/resourcepack.zip";
+    global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/489d91f0705d0dc097362a82b0fe4612b27700ca/resourcepack.zip";
     default.sendResourcePack(global "packUrl" as str);
     initLevel();
     refreshPlayer();
