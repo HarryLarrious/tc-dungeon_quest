@@ -135,8 +135,14 @@ void main() {
     // within 1.2 blocks of the camera's vertical line, from 2.4 below to 0.6
     // above it. In third person the camera is a few blocks away, so the
     // rig draws as usual.
+    // DEBUG: the head is never dropped; red where the first-person rule hit it
+    bool rigHead = abs(rigView.w - 1.25) < 0.1;
+    bool ownHit = false;
     if (rigView.w > 0.5 && rigView.w < 1.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
-        discard;
+        if (!rigHead) {
+            discard;
+        }
+        ownHit = true;
     }
     // every player body in the world: the rigs stand in for them. A player
     // is drawn with their skin (64x64) and their cape, elytra and armor
@@ -164,6 +170,11 @@ void main() {
     color.a = min(0.99, color.a);
     #endif
 
+    // DEBUG: yellow where the head's inner layer (always opaque) samples clear
+    bool clearHit = rigHead && texCoord0.x < 0.5 && color.a < 0.1;
+    if (clearHit) {
+        color = vec4(1.0, 1.0, 0.0, 1.0);
+    }
     #ifdef ALPHA_CUTOUT
     if (color.a < ALPHA_CUTOUT) {
         discard;
@@ -190,6 +201,9 @@ void main() {
     color.a = max(color.a, GlintAlpha);
     #endif
 
+    if (ownHit) {
+        color = vec4(1.0, 0.0, 0.0, 1.0);   // DEBUG
+    }
     #ifdef OIT_ALPHA_ONLY
     executeAlphaOnlyPhase(gl_FragCoord.z, color.a);
     #else

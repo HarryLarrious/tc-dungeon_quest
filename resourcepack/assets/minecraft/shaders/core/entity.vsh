@@ -74,6 +74,7 @@ void main() {
     // the head comes as part 6 so it can be found too; it's drawn as part 0
     if (rigPart == 6.0) {
         rigPart = 0.0;
+        rigView.w = 1.25;   // DEBUG: mark the head
     }
 
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
