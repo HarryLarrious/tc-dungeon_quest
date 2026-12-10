@@ -198,39 +198,33 @@ function turnHead(rig: list[str], axis: vec, angle: num, ticks: num) {
     }
     global "headAxis %uuid" = axis;
     global "headAngle %uuid" = angle;
-    // A head turned back to exactly straight (Euler 0, 0, 0 with
-    // interpolation) vanished until it turned again, so straight is sent as
-    // a turn too small to see.
-    line sendAxis = axis;
-    line sendAngle = angle;
-    if (num.abs(angle) < 0.05) {
-        sendAxis = vec(0, 1, 0);
-        sendAngle = 0.05;
-    }
+    // DF's axis-angle action can leave the rotation NaN on the client for
+    // tiny angles (the display then isn't drawn), so near-straight is sent
+    // as Euler angles instead.
     select entitiesByUUID(rig[1]);
     selectedEntity.setDisplayInterpolation(ticks, 0);
-    selectedEntity.setDisplayRotationFromAxisAngle(sendAxis, sendAngle);
+    if (num.abs(angle) < 1) {
+        selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
+    } else {
+        selectedEntity.setDisplayRotationFromAxisAngle(axis, angle);
+    }
     select reset;
 }
 
 /** Turn the rig's head to `yaw` (+ = to the rig's right) and `pitch`
-    (+ = down) degrees from facing straight ahead, gliding over one tick. */
+    (+ = down) degrees from facing straight ahead, gliding over one tick.
+
+    Sent as Euler angles (turn about y, then about x; rig frame faces -z).
+    The axis-angle action left the head's rotation NaN on the client for
+    small turns, and a display with a NaN rotation isn't drawn at all: the
+    head vanished whenever it settled near straight. */
 function setHeadLook(rig: list[str], yaw: num, pitch: num) {
-    // rotation = turn about y by -yaw, then about x by -pitch (rig frame: face -z)
-    line sy = num.sin(-yaw / 2);
-    line cy = num.cos(-yaw / 2);
-    line sx = num.sin(-pitch / 2);
-    line cx = num.cos(-pitch / 2);
-    line qx = cy * sx;
-    line qy = sy * cx;
-    line qz = -sy * sx;
-    line qw = cy * cx;
-    line s = num.root(qx * qx + qy * qy + qz * qz);
-    if (s < 0.0001) {
-        turnHead(rig, vec(0, 1, 0), 0, 1);
-    } else {
-        turnHead(rig, vec(qx / s, qy / s, qz / s), 2 * num.acos(num.clamp(qw, -1, 1)), 1);
-    }
+    select entitiesByUUID(rig[1]);
+    selectedEntity.setDisplayInterpolation(1, 0);
+    selectedEntity.setDisplayRotationFromEulerAngles(wrapDeg(-pitch), wrapDeg(-yaw), 0);
+    select reset;
+    // the next animation frame must turn the head again (see turnHead)
+    global "headAngle %uuid" = 1000;
 }
 
 /** Runs for as long as the player is on the plot (from the join event).
