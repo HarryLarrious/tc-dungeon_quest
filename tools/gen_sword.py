@@ -6,7 +6,8 @@
                        in first- or third-person hands, since the rig holds it.
   dq:item/sword_held   the rig's copy (items/sword_held.json), on an item
                        display that copies the rig's right arm: posed in the
-                       arm's frame, grip in the fist, blade pointing forward.
+                       arm's frame, grip in the fist, blade pointing forward
+                       (+z: the rig faces away from its display's yaw).
 
 The sword is described along its length p, in pixels from the pommel end
 (16 px = 1 block): each piece has a span of p, a width (the edge-to-edge
@@ -123,12 +124,12 @@ def inventory_model():
 
 
 def held_model():
-    # in the arm's frame: length along -z from the fist, width along y,
-    # thickness along x, the grip centred on the hand
+    # in the arm's frame: length along +z from the fist (the way the rig
+    # faces), width along y, thickness along x, the grip centred on the hand
     els = []
     for name, p0, p1, w, t, reg in PIECES:
-        z0 = 8 - (p1 - HAND)
-        z1 = 8 - (p0 - HAND)
+        z0 = 8 + (p0 - HAND)
+        z1 = 8 + (p1 - HAND)
         y = 8 + HAND_Y
         els.append(element([8 - t / 2, y - w / 2, z0], [8 + t / 2, y + w / 2, z1], "z", reg))
     return {"textures": {"sword": "dq:item/sword", "particle": "dq:item/sword"}, "elements": els}
