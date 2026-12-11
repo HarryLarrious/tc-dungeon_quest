@@ -17,8 +17,13 @@ declare global "captureChunkIdx": num;
 declare global "captureSentOk": num;
 
 /** The capture wand. Clicks only count while holding this. */
+/** The capture wand. Its model (dq:wand) is a plain stick, except held in
+    third person, where it draws nothing: players are invisible, and a held
+    item would float at the hand, in the world and in the inventory
+    screen's player preview. */
 function captureWand(): item {
-    return item("stick").setName(s"<gold>Capture Wand</gold>");
+    line it: item = item("stick").setName(s"<gold>Capture Wand</gold>");
+    return it.setModel("dq:wand");
 }
 
 function giveCaptureWand() {

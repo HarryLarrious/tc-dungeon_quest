@@ -180,7 +180,7 @@ function playerRig(): list[str] {
 }
 
 /** Hide the player's body so only their rig shows: an endless Invisibility
-    effect, without particles or an icon. The game hides the body itself, so
+    effect, with no HUD icon and no box in the inventory. The game hides the body itself, so
     the pack's shaders need no rule for players and clip only what is
     marked. Held items and armour still draw (the stat items in the armour
     slots have an empty head model, and the rig's sword draws nothing in
@@ -189,7 +189,11 @@ function playerRig(): list[str] {
     instead (src/ui/body.tc). */
 function hidePlayerBody() {
     default.undisguise();
-    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
+    // Ambient, so the inventory lists it in its own kind of box, which the
+    // pack blanks (with the effect's icon, name and endless duration): the
+    // box would otherwise show beside the inventory. An ambient effect on an
+    // invisible player shows a faint particle about every 4 seconds.
+    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="Ambient");
     // the inventory preview shows nothing for an invisible player: draw the
     // body there instead
     showBody();
