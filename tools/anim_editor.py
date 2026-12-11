@@ -31,6 +31,41 @@ SCRIPTS = pathlib.Path.home() / ".claude/skills/terracotta/scripts"
 NAME = re.compile(r"^[a-z0-9_]{1,32}$")
 
 
+PLOT = "MEGA PLOT"        # the dungeon's plot: "Send to plot" asks before any other
+# Ask the client mod which plot the player is on (it only reads).
+WHICH_PLOT = """
+import asyncio, importlib.util, sys
+spec = importlib.util.spec_from_file_location("tc_send", sys.argv[1])
+tc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tc)
+
+async def main():
+    async with tc.websockets.connect(tc.API_URL, max_size=None) as ws:
+        c = tc.Client(ws)
+        reader = asyncio.create_task(c.reader())
+        await tc.authenticate(c)
+        await asyncio.sleep(0.5)      # the state notifications arrive
+        print(c.state.get("plot_name") or "")
+        reader.cancel()
+
+asyncio.run(main())
+"""
+
+
+def current_plot():
+    """(name of the plot the player is on, None), or (None, why it can't be
+    read). tc-send.py places the code on whatever plot that is."""
+    try:
+        r = subprocess.run([sys.executable, "-c", WHICH_PLOT, str(SCRIPTS / "tc-send.py")],
+                           capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "The Terracotta client mod didn't answer."
+    if r.returncode != 0:
+        return None, "Can't reach the Terracotta client mod: is Minecraft running?"
+    plot = r.stdout.strip()
+    return (plot, None) if plot else (None, "You are not on a plot.")
+
+
 def regenerate():
     r = subprocess.run([sys.executable, str(ROOT / "tools/gen_animations.py")],
                        capture_output=True, text=True)
@@ -113,6 +148,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             SKIN.write_bytes(data)
             return self.reply(200, {"ok": True})
         if path == "/api/send":
+            plot, problem = current_plot()
+            if problem:
+                return self.reply(502, {"ok": False, "log": problem})
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if not plot.endswith(PLOT) and query.get("plot") != [plot]:
+                return self.reply(409, {"ok": False, "plot": plot, "expected": PLOT,
+                                        "log": f"You are on {plot}, not on {PLOT}."})
             log = []
             for cmd in ([sys.executable, str(SCRIPTS / "tc-send.py"), str(ROOT)],
                         [sys.executable, str(SCRIPTS / "tc-mode.py"), "play"]):

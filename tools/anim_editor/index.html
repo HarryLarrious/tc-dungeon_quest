@@ -756,8 +756,15 @@ async function save() {
 $("btnSave").onclick = save;
 $("btnSend").onclick = async () => {
   toast("Placing plot code…", 60000);
-  const r = await fetch("/api/send", { method: "POST" });
-  const res = await r.json();
+  let r = await fetch("/api/send", { method: "POST" });
+  let res = await r.json();
+  if (r.status === 409) {
+    if (!confirm("You are on \"" + res.plot + "\", not on " + res.expected
+        + ".\nSend the dungeon's code there anyway?")) return toast("Nothing was sent");
+    toast("Placing plot code…", 60000);
+    r = await fetch("/api/send?plot=" + encodeURIComponent(res.plot), { method: "POST" });
+    res = await r.json();
+  }
   toast(r.ok ? "Placed. In game: @anim " + (anim.name || "<name>") : "Send failed:\n" + res.log, 8000);
 };
 $("btnDelete").onclick = async () => {
