@@ -230,17 +230,23 @@ def main():
         "}",
         "",
         "/** Frames of rig animation `name` (see tools/gen_animations.py), or [] if",
-        "    there is none. */",
+        "    there is none. Each animation's frames sit in a function of their own,",
+        "    so no code line goes over DiamondFire's template size limit. */",
         "function animFrames(name: str): list[str] {",
     ]
-    for name, frames in anims:
+    for name, _ in anims:
         lines.append(f"    if (name == {json.dumps(name)}) {{")
-        lines.append("        return [")
-        for f in frames:
-            lines.append(f"            {json.dumps(f)},")
-        lines.append("        ];")
+        lines.append(f"        return animFrames_{name}();")
         lines.append("    }")
     lines += ["    line none: list[str] = [];", "    return none;", "}", ""]
+    for name, frames in anims:
+        lines.append(f"function animFrames_{name}(): list[str] {{")
+        lines.append("    return [")
+        for f in frames:
+            lines.append(f"        {json.dumps(f)},")
+        lines.append("    ];")
+        lines.append("}")
+        lines.append("")
     OUT.write_text("\n".join(lines))
     total = sum(len(f) - 1 for _, f in anims)
     print(f"{OUT.relative_to(ROOT)}: {len(anims)} animations, {total} frames")
