@@ -21,9 +21,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEX = ROOT / "resourcepack/assets/dq/textures/item/sword.png"
 MODELS = ROOT / "resourcepack/assets/dq/models/item"
 
-LENGTH = 20.5
-HAND = 7.5            # right fist on the grip (just below the guard)
-LEFT_HAND = 3.5       # left fist, below it (two-handed grip)
+LENGTH = 41.0
+HAND = 17.0           # right fist on the grip (just below the guard)
+LEFT_HAND = 13.0      # left fist, below it (two-handed grip)
 # the rig's right hand in the arm display's frame (pivot at the shoulder,
 # arm hanging to -y, facing -z), in pixels from the model centre
 HAND_Y = -10.4
@@ -31,14 +31,19 @@ HAND_Y = -10.4
 # a real grip: with the arms low the sword still points forward and up.
 WRIST_TILT = 25
 
+# Model elements must stay within -16..32 px, which a 2.5 block sword
+# overruns, so the models are built at half size about their centre and
+# shown twice as big (the rig sword's display scale is 2, see rig.tc).
+MODEL_SCALE = 0.5
+
 #        name     p0    p1    width thick  texture region
 PIECES = [
-    ("pommel", 0.0,  1.5,  2.0, 2.0, "pommel"),
-    ("grip",   1.5,  9.5,  1.2, 1.2, "grip"),
-    ("guard",  9.5,  10.5, 6.0, 2.0, "gold"),
-    ("blade",  10.5, 19.0, 2.0, 0.8, "blade"),
-    ("tip",    19.0, 20.0, 1.2, 0.6, "blade"),
-    ("point",  20.0, 20.5, 0.5, 0.4, "blade"),
+    ("pommel", 0.0,  3.0,  2.0, 2.0, "pommel"),
+    ("grip",   3.0,  19.0, 1.2, 1.2, "grip"),
+    ("guard",  19.0, 21.0, 6.0, 2.0, "gold"),
+    ("blade",  21.0, 38.0, 2.0, 0.8, "blade"),
+    ("tip",    38.0, 40.0, 1.2, 0.6, "blade"),
+    ("point",  40.0, 41.0, 0.5, 0.4, "blade"),
 ]
 
 # texture regions [u0, v0, u1, v1] (pixels of the 16x16 texture)
@@ -82,6 +87,15 @@ def r(x):
     return round(x, 4)
 
 
+def shrink(e):
+    """Element e at MODEL_SCALE about the model centre."""
+    sc = lambda v: [r(8 + (c - 8) * MODEL_SCALE) for c in v]
+    e["from"], e["to"] = sc(e["from"]), sc(e["to"])
+    if "rotation" in e:
+        e["rotation"]["origin"] = sc(e["rotation"]["origin"])
+    return e
+
+
 def element(lo, hi, length_axis, region):
     """A box from lo to hi; the faces along its length show the side region
     (width across the texture's rows), the narrow ones the edge region and
@@ -115,11 +129,12 @@ def inventory_model():
         y1 = 8 + p1 - LENGTH / 2
         e = element([8 - w / 2, y0, 8 - t / 2], [8 + w / 2, y1, 8 + t / 2], "y", reg)
         e["rotation"] = {"angle": -45, "axis": "z", "origin": [8, 8, 8]}
-        els.append(e)
+        els.append(shrink(e))
     return {
         "textures": {"sword": "dq:item/sword", "particle": "dq:item/sword"},
         "elements": els,
         "display": {
+            # the long sword fits the slot corner to corner
             "gui": {"rotation": [0, -25, 0], "scale": [1.05, 1.05, 1.05]},
             "ground": {"translation": [0, 2, 0], "scale": [0.5, 0.5, 0.5]},
             "fixed": {"scale": [1, 1, 1]},
@@ -138,7 +153,7 @@ def held_model():
         e = element([8 - t / 2, y - w / 2, z0], [8 + t / 2, y + w / 2, z1], "z", reg)
         # tip up: a turn about x through the fist (the blade runs along +z)
         e["rotation"] = {"angle": -WRIST_TILT, "axis": "x", "origin": [8, r(y), 8]}
-        els.append(e)
+        els.append(shrink(e))
     return {"textures": {"sword": "dq:item/sword", "particle": "dq:item/sword"}, "elements": els}
 
 

@@ -115,7 +115,7 @@ void main() {
     // your own rig's sword in first person (see entity.fsh): the camera is at
     // your eyes, so drop rig parts near its vertical line. The blade reaches
     // further out than the body, so the radius is wider.
-    if (rigView.w > 0.5 && length(rigView.xz) < 1.8 && rigView.y > -2.4 && rigView.y < 0.6) {
+    if (rigView.w > 0.5 && length(rigView.xz) < 3.4 && rigView.y > -3.6 && rigView.y < 2.0) {
         discard;
     }
     vec4 color = texture(Sampler0, texCoord0);

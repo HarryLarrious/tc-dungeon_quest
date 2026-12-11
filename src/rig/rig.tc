@@ -382,7 +382,8 @@ function rigLoop() {
                 swordShown = holding;
                 select entitiesByUUID(rigSword());
                 selectedEntity.setDisplayInterpolation(0, 0);
-                selectedEntity.setDisplayScale(vec(holding, holding, holding));
+                // the model is built at half size (tools/gen_sword.py)
+                selectedEntity.setDisplayScale(vec(holding * 2, holding * 2, holding * 2));
                 select reset;
             }
 
