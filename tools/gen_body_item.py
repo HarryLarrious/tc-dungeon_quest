@@ -41,7 +41,7 @@ VSH = PACK / "minecraft/shaders/core/entity.vsh"
 SLOT = (8, 84)            # top-left main inventory slot (holds the item)
 FEET = (51, 76)           # where the body's feet stand
 HEIGHT = 56               # body height in GUI pixels (2 blocks of model)
-YAW = 160                 # degrees; 180 faces the viewer, a little off for depth
+YAW = 20                  # degrees; 0 faces the viewer, a little off for depth
 DEPTH_STEP = 1.5          # blocks between parts' depths (see the shader)
 
 # rig layout, as src/rig/rig.tc: pivot (blocks, feet at 0) and scale of the
