@@ -84,7 +84,6 @@ void main() {
     // camera from -1000 to 1000 deep. Part k is pushed BODY_STEP * k blocks
     // away from the camera: read k back and move the part back. Only that
     // texture shape, at that depth range, is looked at.
-    bool bodyPart = false;
     // (2000 deep: m22 is 2/2000, or 1/2000 with a 0..1 depth range)
     float depthScale = abs(ProjMat[2][2]) * 2000.0;
     if (ProjMat[3][3] == 1.0 && (abs(depthScale - 2.0) < 1e-3 || abs(depthScale - 1.0) < 1e-3)
@@ -94,7 +93,6 @@ void main() {
         float k = floor(abs(Position.z) / step + 0.5);
         if (k >= 1.0 && k <= 6.0) {
             rigPart = k;
-            bodyPart = true;
             pos.z -= sign(Position.z) * k * step;
         }
     }
@@ -112,11 +110,6 @@ void main() {
     vec2 light = minecraft_compute_light(Light0_Direction, Light1_Direction, Normal);
     vertexPerFaceColorBack = minecraft_mix_light_separate(-light, Color);
     vertexPerFaceColorFront = minecraft_mix_light_separate(light, Color);
-    // the inventory body is mirrored back (gen_body_item.py), which swaps
-    // its faces' front and back: light both sides as the front
-    if (bodyPart) {
-        vertexPerFaceColorBack = vertexPerFaceColorFront;
-    }
 #elif defined(NO_CARDINAL_LIGHTING)
     vertexColor = Color;
 #else

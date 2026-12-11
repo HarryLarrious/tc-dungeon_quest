@@ -41,7 +41,7 @@ VSH = PACK / "minecraft/shaders/core/entity.vsh"
 SLOT = (8, 84)            # top-left main inventory slot (holds the item)
 FEET = (51, 76)           # where the body's feet stand
 HEIGHT = 56               # body height in GUI pixels (2 blocks of model)
-YAW = 20                  # degrees; 0 faces the viewer, a little off for depth
+YAW = 20                  # degrees off facing the viewer, for depth
 DEPTH_STEP = 1.5          # blocks between parts' depths (see the shader)
 
 # rig layout, as src/rig/rig.tc: pivot (blocks, feet at 0) and scale of the
@@ -102,10 +102,11 @@ def part_matrix(k, depth=True):
     place = T(0, up, 0) @ RX180
     m = (T(0.5, 0.5, 0.5)                          # undo the GUI centring
          @ T(0, 0, -DEPTH_STEP * k if depth else 0)
-         # the GUI draws items mirrored against the world (depth flips): mirror
-         # back, or the right arm ends up on the body's left
-         @ T(cx, cy, 0) @ S(-g, g, g) @ RY(YAW)
-         @ T(*pivot) @ S(*scale) @ place)
+         @ T(cx, cy, 0) @ S(g, g, g) @ RY(180 + YAW)
+         # an item display turns its item half round inside its transform
+         # (DisplayRenderer.ItemDisplayRenderer): so does each part here, or
+         # the right arm's cube faces the wrong way on the left
+         @ T(*pivot) @ S(*scale) @ RY(180) @ place)
     return m
 
 
