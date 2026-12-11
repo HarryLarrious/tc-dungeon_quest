@@ -47,8 +47,10 @@ def flag(name, default):
 PER = max(1, flag("--per", 100))       # build strings per data function
 STAGE = max(1, flag("--stage", 8))     # feedBuilds calls per stage function
 # A DF template only carries so much constant data: ~53 KB of build strings in
-# one function placed fine, ~65 KB failed with "template too large". Cap well below.
-MAX_BYTES = max(1000, flag("--max-bytes", 40000))
+# one function placed fine, ~65 KB failed with "template too large"; since then
+# DF refuses templates over ~40 KB (the strings plus the code around them), so
+# cap the strings well below that.
+MAX_BYTES = max(1000, flag("--max-bytes", 30000))
 
 if rest:
     src_dirs = [os.path.expanduser(r) for r in rest]
