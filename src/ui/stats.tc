@@ -29,9 +29,15 @@ function showStats(spell: num, physical: num, stamina: num, points: num) {
     default.setArmorItems(statItem(1, spell), statItem(2, physical), statItem(3, stamina), statItem(4, points));
 }
 
-// Keep the stat items where plot code put them; a click on a stat spends a point.
+// Keep the stat items (and the inventory body) where plot code put them; a
+// click on a stat spends a point.
 playerevent clickInventorySlot {
     line model: str = event.clickedSlotItem.getModel();
+    // the inventory body (src/ui/body.tc) stays in its slot too
+    if (model == "dq:body") {
+        event.cancel();
+        return;
+    }
     if (model.startsWith("dq:stat_")) {
         event.cancel();
         line stat: num = ["dq:stat_spell", "dq:stat_physical", "dq:stat_stamina"].find(model);

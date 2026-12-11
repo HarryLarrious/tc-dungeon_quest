@@ -63,6 +63,12 @@ layout(location = 7) out vec2 texCoordGlint;
 // else in the world (perspective view), 0 in the GUI (entity.fsh)
 layout(location = 8) out vec4 rigView;
 
+// the inventory body's texture size (GUI pixels) and depth step (blocks);
+// tools/gen_body_item.py checks these
+const float BODY_W = 30.0;
+const float BODY_H = 58.0;
+const float BODY_STEP = 1.5;
+
 void main() {
     vec3 pos = Position;
     float rigPart = 0.0;
@@ -72,6 +78,24 @@ void main() {
         pos.y += 1024.0 * rigPart;
     }
     rigView = vec4(pos, rigPart > 0.0 ? 1.0 : 0.0);
+    // The inventory body (dq:body, tools/gen_body_item.py): six player heads
+    // drawn as one oversized GUI item, into a texture of its own that is
+    // BODY_W x BODY_H GUI pixels (times the GUI scale), with an orthographic
+    // camera from -1000 to 1000 deep. Part k is pushed BODY_STEP * k blocks
+    // away from the camera: read k back and move the part back. Only that
+    // texture shape, at that depth range, is looked at.
+    // (2000 deep: m22 is 2/2000, or 1/2000 with a 0..1 depth range)
+    float depthScale = abs(ProjMat[2][2]) * 2000.0;
+    if (ProjMat[3][3] == 1.0 && (abs(depthScale - 2.0) < 1e-3 || abs(depthScale - 1.0) < 1e-3)
+            && abs(ProjMat[0][0] / abs(ProjMat[1][1]) - BODY_H / BODY_W) < 1e-3) {
+        float texWidth = 2.0 / ProjMat[0][0];
+        float step = BODY_STEP * 16.0 * texWidth / BODY_W;
+        float k = floor(abs(Position.z) / step + 0.5);
+        if (k >= 1.0 && k <= 6.0) {
+            rigPart = k;
+            pos.z -= sign(Position.z) * k * step;
+        }
+    }
     // the head comes as part 6 so it can be found too; it's drawn as part 0
     if (rigPart == 6.0) {
         rigPart = 0.0;

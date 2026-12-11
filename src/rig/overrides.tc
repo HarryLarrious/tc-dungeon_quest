@@ -26,9 +26,11 @@
 
 declare global "swingReq %uuid": num;
 
-/** Override set for a held item, by its model; "" for none. */
-function animSetFor(model: str): str {
-    if (model == "dq:sword") {
+/** Override set for a held item, by its model; "" for none. Takes the item,
+    not its model: an item without a custom model has none, and passing
+    that as a str argument halts the calling thread. */
+function animSetFor(held: item): str {
+    if (held.getModel() == "dq:sword") {
         return "sword";
     }
     return "";

@@ -185,10 +185,14 @@ function playerRig(): list[str] {
     marked. Held items and armour still draw (the stat items in the armour
     slots have an empty head model, and the rig's sword draws nothing in
     the hand). This also clears the barrier disguise of an earlier
-    version. */
+    version. The inventory screen's player preview draws the body item
+    instead (src/ui/body.tc). */
 function hidePlayerBody() {
     default.undisguise();
     default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
+    // the inventory preview shows nothing for an invisible player: draw the
+    // body there instead
+    showBody();
 }
 
 /** Hide the player's body and give them a fresh rig riding them. */
@@ -424,7 +428,7 @@ function rigLoop() {
 
                 // override layer: the held item's clip for this movement, or
                 // its swing when one is asked for
-                line set = animSetFor(default.mainHandItem.getModel());
+                line set = animSetFor(default.mainHandItem);
                 line startSwing: str = "";
                 sinceSwing += 1;
                 if (global "swingReq %uuid" == 1) {

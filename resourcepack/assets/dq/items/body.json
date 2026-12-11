@@ -1,0 +1,170 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:display_context",
+    "cases": [
+      {
+        "when": "gui",
+        "model": {
+          "type": "minecraft:composite",
+          "models": [
+            {
+              "type": "minecraft:special",
+              "base": "dq:item/body_base",
+              "model": {
+                "type": "minecraft:player_head"
+              },
+              "transformation": [
+                -1.644462,
+                0.0,
+                -0.299268,
+                2.6875,
+                0.0,
+                -2.625,
+                0.0,
+                2.8125,
+                -0.598535,
+                0.0,
+                0.822231,
+                -1.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "type": "minecraft:special",
+              "base": "dq:item/body_base",
+              "model": {
+                "type": "minecraft:player_head"
+              },
+              "transformation": [
+                -0.822231,
+                0.0,
+                -0.299268,
+                2.070827,
+                0.0,
+                -2.625,
+                0.0,
+                2.8125,
+                -0.299268,
+                0.0,
+                0.822231,
+                -2.724451,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "type": "minecraft:special",
+              "base": "dq:item/body_base",
+              "model": {
+                "type": "minecraft:player_head"
+              },
+              "transformation": [
+                -0.822231,
+                0.0,
+                -0.299268,
+                3.304173,
+                0.0,
+                -2.625,
+                0.0,
+                2.8125,
+                -0.299268,
+                0.0,
+                0.822231,
+                -3.775549,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "type": "minecraft:special",
+              "base": "dq:item/body_base",
+              "model": {
+                "type": "minecraft:player_head"
+              },
+              "transformation": [
+                -0.822231,
+                0.0,
+                -0.299268,
+                2.481942,
+                0.0,
+                -2.625,
+                0.0,
+                1.5,
+                -0.299268,
+                0.0,
+                0.822231,
+                -5.574817,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "type": "minecraft:special",
+              "base": "dq:item/body_base",
+              "model": {
+                "type": "minecraft:player_head"
+              },
+              "transformation": [
+                -0.822231,
+                0.0,
+                -0.299268,
+                2.893058,
+                0.0,
+                -2.625,
+                0.0,
+                1.5,
+                -0.299268,
+                0.0,
+                0.822231,
+                -6.925183,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            },
+            {
+              "type": "minecraft:special",
+              "base": "dq:item/body_base",
+              "model": {
+                "type": "minecraft:player_head"
+              },
+              "transformation": [
+                -1.644462,
+                0.0,
+                -0.598535,
+                2.6875,
+                0.0,
+                -1.75,
+                0.0,
+                4.125,
+                -0.598535,
+                0.0,
+                1.644462,
+                -8.5,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:empty"
+    }
+  },
+  "oversized_in_gui": true
+}

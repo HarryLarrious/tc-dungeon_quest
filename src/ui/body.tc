@@ -1,0 +1,26 @@
+// Inventory body: stands in for the inventory screen's player preview. The
+// preview only ever draws the player, and players are invisible (the rig
+// stands in for their body in the world, see hidePlayerBody), so it would
+// show nothing. Instead the top-left main inventory slot holds dq:body, a
+// player head with the player's skin, whose GUI model draws their whole
+// body where the preview stood (tools/gen_body_item.py; the pack's entity
+// shader turns its six heads into body parts). The slot itself looks empty.
+
+/** The body item for the player. */
+function bodyItem(): item {
+    line it: item = item("player_head").setHeadTexture(default.uuid);
+    it = it.setModel("dq:body");
+    return it.setTooltipVisible(tooltip="Disable");
+}
+
+/** Put the body item in its slot (top-left of the main inventory). */
+function showBody() {
+    default.setItemInSlot(bodyItem(), 10);
+}
+
+// Keep it there: it can't be thrown out of the inventory.
+playerevent dropItem {
+    if (event.item.getModel() == "dq:body") {
+        event.cancel();
+    }
+}
