@@ -102,7 +102,9 @@ def part_matrix(k, depth=True):
     place = T(0, up, 0) @ RX180
     m = (T(0.5, 0.5, 0.5)                          # undo the GUI centring
          @ T(0, 0, -DEPTH_STEP * k if depth else 0)
-         @ T(cx, cy, 0) @ S(g, g, g) @ RY(YAW)
+         # the GUI draws items mirrored against the world (depth flips): mirror
+         # back, or the right arm ends up on the body's left
+         @ T(cx, cy, 0) @ S(-g, g, g) @ RY(YAW)
          @ T(*pivot) @ S(*scale) @ place)
     return m
 
