@@ -114,7 +114,7 @@ function otherParts(parts: list[num]): list[num] {
 /** Play animation `name` on the player's rig (runs in the calling thread
     until it ends; a looping one runs until another starts or it's stopped). */
 function playAnim(name: str) {
-    line data = animFrames(name);
+    line data = clipFrames(name);
     line rig = playerRig();
     if (data.len() < 2 || rig.len() != 6) {
         default.sendMessage(s"<red>no animation</red> <gray>%var(name)</gray>");

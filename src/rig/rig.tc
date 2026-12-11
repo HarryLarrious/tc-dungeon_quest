@@ -455,7 +455,7 @@ function rigLoop() {
                     ovEnded = 0;
                     ovMask = [];
                     if (ovName != "") {
-                        ovFrames = animFrames(ovName);
+                        ovFrames = clipFrames(ovName);
                         line ovMeta: list = (ovFrames[1] as str).split(",");
                         ovStep = num.parse(ovMeta[1] as str);
                         ovLoop = num.parse(ovMeta[2] as str);
@@ -485,7 +485,7 @@ function rigLoop() {
                     if (want == "") {
                         restRigParts(rig, otherParts(ovMask), 4);
                     } else {
-                        frames = animFrames(want);
+                        frames = clipFrames(want);
                         line meta: list = (frames[1] as str).split(",");
                         step = num.parse(meta[1] as str);
                         frame = 1;

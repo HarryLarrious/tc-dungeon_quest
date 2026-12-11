@@ -231,8 +231,10 @@ def main():
         "",
         "/** Frames of rig animation `name` (see tools/gen_animations.py), or [] if",
         "    there is none. Each animation's frames sit in a function of their own,",
-        "    so no code line goes over DiamondFire's template size limit. */",
-        "function animFrames(name: str): list[str] {",
+        "    so no code line goes over DiamondFire's template size limit. (Not",
+        "    named animFrames: an old 98 KB line of that name is still on the plot",
+        "    and too big to pick up, so it can't be replaced.) */",
+        "function clipFrames(name: str): list[str] {",
     ]
     for name, _ in anims:
         lines.append(f"    if (name == {json.dumps(name)}) {{")

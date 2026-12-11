@@ -72,7 +72,7 @@ function overrideClip(set: str, slot: str): str {
     }
     for (line s of order) {
         line name = animSetSlot(set, s as str);
-        if (name != "" && animFrames((name.split(","))[1] as str).len() >= 2) {
+        if (name != "" && clipFrames((name.split(","))[1] as str).len() >= 2) {
             return name;
         }
     }
