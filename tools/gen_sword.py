@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEX = ROOT / "resourcepack/assets/dq/textures/item/sword.png"
 MODELS = ROOT / "resourcepack/assets/dq/models/item"
 
-LENGTH = 41.0
+LENGTH = 30.5
 HAND = 7.5            # right fist on the grip (just below the guard)
 LEFT_HAND = 3.5       # left fist, below it (two-handed grip)
 # the rig's right hand in the arm display's frame (pivot at the shoulder,
@@ -31,7 +31,7 @@ HAND_Y = -10.4
 # a real grip: with the arms low the sword still points forward and up.
 WRIST_TILT = 25
 
-# Model elements must stay within -16..32 px, which a 2.5 block sword
+# Model elements must stay within -16..32 px, which the long blade nearly
 # overruns, so the models are built at half size about their centre and
 # shown twice as big (the rig sword's display scale is 2, see rig.tc).
 MODEL_SCALE = 0.5
@@ -41,9 +41,9 @@ PIECES = [
     ("pommel", 0.0,  1.5,  2.0, 2.0, "pommel"),
     ("grip",   1.5,  9.5,  1.2, 1.2, "grip"),
     ("guard",  9.5,  10.5, 6.0, 2.0, "gold"),
-    ("blade",  10.5, 38.0, 2.0, 0.8, "blade"),
-    ("tip",    38.0, 40.0, 1.2, 0.6, "blade"),
-    ("point",  40.0, 41.0, 0.5, 0.4, "blade"),
+    ("blade",  10.5, 27.5, 2.0, 0.8, "blade"),
+    ("tip",    27.5, 29.5, 1.2, 0.6, "blade"),
+    ("point",  29.5, 30.5, 0.5, 0.4, "blade"),
 ]
 
 # texture regions [u0, v0, u1, v1] (pixels of the 16x16 texture)
