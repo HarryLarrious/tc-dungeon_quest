@@ -130,7 +130,10 @@ vec4 calculateFinalColor(vec4 color) {
 }
 
 void main() {
-    // your own rig in first person. The camera is then at your eyes, inside
+    // your own rig in first person. Only the rig's body parts clip: they are
+    // tagged by their marker (pushed down 1024 * part, decoded in entity.vsh
+    // as rigView.w = 1); the rig's sword (item shader) never does. The
+    // camera is then at your eyes, inside
     // the rig's head, with the body right below it: drop every rig part
     // within 1.2 blocks of the camera's vertical line, from 2.4 below to 0.6
     // above it. In third person the camera is a few blocks away, so the

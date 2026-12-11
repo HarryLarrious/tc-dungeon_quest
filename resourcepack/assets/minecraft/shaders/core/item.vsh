@@ -7,8 +7,8 @@
 //
 // Also the player rig's sword (dq:sword_held), an item display riding with
 // the rig: like the rig's body parts (entity.vsh) it is pushed 1024 * 7
-// blocks down so it can be found, and moved back up here. Its camera-relative
-// position goes to item.fsh, which hides your own sword in first person.
+// blocks down so it can be found, and moved back up here. Unlike the body
+// parts it is never clipped in first person: you see your own sword.
 
 #include <minecraft:light.glsl>
 #include <minecraft:fog.glsl>
