@@ -22,8 +22,8 @@ TEX = ROOT / "resourcepack/assets/dq/textures/item/sword.png"
 MODELS = ROOT / "resourcepack/assets/dq/models/item"
 
 LENGTH = 41.0
-HAND = 17.0           # right fist on the grip (just below the guard)
-LEFT_HAND = 13.0      # left fist, below it (two-handed grip)
+HAND = 7.5            # right fist on the grip (just below the guard)
+LEFT_HAND = 3.5       # left fist, below it (two-handed grip)
 # the rig's right hand in the arm display's frame (pivot at the shoulder,
 # arm hanging to -y, facing -z), in pixels from the model centre
 HAND_Y = -10.4
@@ -38,10 +38,10 @@ MODEL_SCALE = 0.5
 
 #        name     p0    p1    width thick  texture region
 PIECES = [
-    ("pommel", 0.0,  3.0,  2.0, 2.0, "pommel"),
-    ("grip",   3.0,  19.0, 1.2, 1.2, "grip"),
-    ("guard",  19.0, 21.0, 6.0, 2.0, "gold"),
-    ("blade",  21.0, 38.0, 2.0, 0.8, "blade"),
+    ("pommel", 0.0,  1.5,  2.0, 2.0, "pommel"),
+    ("grip",   1.5,  9.5,  1.2, 1.2, "grip"),
+    ("guard",  9.5,  10.5, 6.0, 2.0, "gold"),
+    ("blade",  10.5, 38.0, 2.0, 0.8, "blade"),
     ("tip",    38.0, 40.0, 1.2, 0.6, "blade"),
     ("point",  40.0, 41.0, 0.5, 0.4, "blade"),
 ]
