@@ -31,9 +31,9 @@ ANIMS = sa.ANIMS
 LEG = 0.75          # rig leg length, blocks
 
 # rig clip <- (Mixamo clip, speed, loop, step, swing). A carry clip drives
-# the arms (and sword); a swing also the torso, head and legs, plus a
-# "_upper" copy without legs for swinging on the move (the base keeps
-# walking). A swing always faces forward: the capture's turns (a slash
+# the arms (and sword); a swing also the torso, head and legs
+# (gen_animations.py makes the copy without legs for swinging on the move).
+# A swing always faces forward: the capture's turns (a slash
 # twists the body round) are left out, so the rig stays facing the way the
 # player faces, and spins are left out altogether.
 CLIPS = {
@@ -213,10 +213,12 @@ def main():
     HEAD_REST_RIG = rest
     out = []
     for name, (clip, speed, loop, step, swing) in CLIPS.items():
+        f = ANIMS / f"{name}.json"
+        if "--force" not in sys.argv and f.exists() and "baked" in json.loads(f.read_text()):
+            print(f"{name}: edited in the animation editor, kept (--force replaces it)")
+            continue
         mo = Mocap(src / f"{clip}.json")
         out.append(convert(name, mo, speed, loop, step, swing, swing, blade_local, rest))
-        if swing:
-            convert(name + "_upper", mo, speed, loop, step, True, False, blade_local, rest)
     if "--preview" in sys.argv:
         sa.preview(out, sys.argv[sys.argv.index("--preview") + 1])
 

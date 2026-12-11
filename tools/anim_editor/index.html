@@ -12,10 +12,12 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 13px/1.3 system-ui, sans-serif; overflow: hidden; }
   #app { display: grid; height: 100vh;
-    grid-template-columns: 1fr 260px; grid-template-rows: 40px 1fr 220px;
+    grid-template-columns: 1fr 260px; grid-template-rows: 40px 1fr 242px;
     grid-template-areas: "top top" "view side" "time side"; }
   #top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 10px;
-    background: var(--panel); border-bottom: 1px solid var(--line); }
+    background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; white-space: nowrap; }
+  #top > * { flex-shrink: 0; }
+  #top .grow { flex-shrink: 1; }
   #view { grid-area: view; position: relative; min-height: 0; }
   #view canvas { display: block; }
   #side { grid-area: side; background: var(--panel); border-left: 1px solid var(--line);
@@ -59,6 +61,7 @@
   <div id="top">
     <select id="animList" title="Open a saved animation"></select>
     <button id="btnNew">New</button>
+    <button id="btnSwing" title="A new sword swing that starts and ends in the guard pose">New swing</button>
     <input id="animName" placeholder="name" style="width:120px" title="a-z, 0-9, _">
     <button id="btnSave" title="Save (Ctrl+S)">Save</button>
     <button id="btnSend" title="Place the plot code and switch to play mode">Send to plot</button>
@@ -109,6 +112,20 @@
       <option>In</option><option>Out</option><option>InOut</option></select></div>
     <p class="muted">Editing a part with the gizmo or the fields keys it at the playhead.
       Selected keys in the timeline get the easing you pick here.</p>
+    <h3>Sword clip</h3>
+    <div class="row"><label style="width:auto"><input id="leftGrip" type="checkbox"> Left hand holds the grip</label></div>
+    <p class="muted" id="gripNote"></p>
+    <h3>Parts this clip moves</h3>
+    <div class="keys" id="drives"></div>
+    <p class="muted">Parts left out keep walking, or looking where you look.</p>
+    <h3>Sword in game</h3>
+    <div class="row"><label style="width:36px">Idle</label><select id="setIdle" class="wide"></select></div>
+    <div class="row"><label style="width:36px">Walk</label><select id="setWalk" class="wide"></select></div>
+    <div class="row"><label style="width:36px">Run</label><select id="setRun" class="wide"></select></div>
+    <p class="muted">Swing combo, in order:</p>
+    <div id="combo"></div>
+    <div class="row"><select id="comboAdd" class="wide"></select></div>
+    <p class="muted">Saved as you change it; "Send to plot" puts it in the game.</p>
     <h3>Animation</h3>
     <div class="row"><button id="btnDelete" class="wide">Delete animation…</button></div>
     <p class="muted">In game: <code>@anim &lt;name&gt;</code>, <code>@anim stop</code>, <code>@anim list</code>.</p>
@@ -132,7 +149,15 @@ const PARTS = [
   { id: "leftArm",  name: "Left Arm",  idx: 3 },
   { id: "rightLeg", name: "Right Leg", idx: 4 },
   { id: "leftLeg",  name: "Left Leg",  idx: 5 },
+  { id: "sword",    name: "Sword (wrist)", idx: 6 },
 ];
+// The sword (tools/gen_sword.py, pixels): it hangs in the right fist, HAND_Y
+// below the shoulder, its blade leaning WRIST_TILT up out of it. Its track
+// is the wrist's turn about that fist. The left fist holds GRIP_GAP lower.
+const HAND_DROP = 10.4 / 16, GRIP_GAP = 4 / 16, HAND = 7.5, WRIST_TILT = 25 * Math.PI / 180;
+const SWORD_PIECES = [[0, 1.5, 2, 2, 0xb08a3a], [1.5, 9.5, 1.2, 1.2, 0x5b3a26], [9.5, 10.5, 6, 2, 0xd9a93f],
+  [10.5, 27.5, 2, 0.8, 0xcfd6de], [27.5, 29.5, 1.2, 0.6, 0xcfd6de], [29.5, 30.5, 0.5, 0.4, 0xcfd6de]];
+const BLADE = new THREE.Vector3(0, Math.sin(WRIST_TILT), -Math.cos(WRIST_TILT));
 const TORSO_C = new THREE.Vector3(0, 1.125, 0);
 // joint rest position (relative to the torso joint for children), box size
 // and centre inside the joint, skin offsets (inner layer, outer layer)
@@ -143,6 +168,7 @@ const DEF = {
   leftArm:  { rest: [-0.375, 0.375, 0],size: [4, 12, 4], centre: [0, -0.375, 0], skin: [32, 48, 48, 48] },
   rightLeg: { rest: [0.125, -0.375, 0],size: [4, 12, 4], centre: [0, -0.375, 0], skin: [0, 16, 0, 32] },
   leftLeg:  { rest: [-0.125, -0.375, 0],size:[4, 12, 4], centre: [0, -0.375, 0], skin: [16, 48, 0, 48] },
+  sword:    { rest: [0, -HAND_DROP, 0] },
 };
 
 const view = document.getElementById("view");
@@ -250,6 +276,7 @@ const rig = new THREE.Group();
 scene.add(rig);
 const joints = {}, meshes = [];
 for (const p of PARTS) {
+  if (p.id === "sword") continue;
   const def = DEF[p.id];
   const j = new THREE.Group();
   j.userData.part = p.id;
@@ -269,6 +296,26 @@ for (const p of PARTS) {
 }
 rig.add(joints.torso);
 for (const id of ["head", "rightArm", "leftArm", "rightLeg", "leftLeg"]) joints.torso.add(joints[id]);
+
+{
+  const j = new THREE.Group(), tilt = new THREE.Group(), sel = new THREE.Group();
+  j.userData.part = "sword";
+  tilt.rotation.x = WRIST_TILT;
+  for (const [a, b, w, d, color] of SWORD_PIECES) {
+    const geo = new THREE.BoxGeometry(d / 16, w / 16, (b - a) / 16);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+    const s = new THREE.Mesh(geo, selMat);
+    s.scale.set(1.3, 1.3, 1.02);
+    for (const o of [m, s]) { o.position.z = -((a + b) / 2 - HAND) / 16; o.userData.part = "sword"; }
+    tilt.add(m); sel.add(s); meshes.push(m);
+  }
+  sel.visible = false;
+  tilt.add(sel);
+  j.add(tilt);
+  j.userData.sel = sel;
+  joints.sword = j;
+  joints.rightArm.add(j);
+}
 
 // ------------------------------------------------------------- easing ----
 const EASES = ["Linear", "Constant", "Sine", "Quad", "Cubic", "Quart", "Quint", "Expo", "Circ", "Back", "Elastic", "Bounce"];
@@ -362,10 +409,27 @@ function setKey(part, rot, pos) {
     anim.tracks[part].sort((a, b) => a.t - b.t);
   }
   k.rot = rot.map(v => +v.toFixed(3));
-  k.pos = pos.map(v => +v.toFixed(4));
+  k.pos = part === "sword" ? [0, 0, 0] : pos.map(v => +v.toFixed(4));
 }
 
 const D2R = Math.PI / 180;
+/** Does the clip move `part`? (No list: every part but the sword.) */
+function drives(part) { return anim.parts ? anim.parts.includes(part) : part !== "sword"; }
+
+let gripMiss = 0;
+/** Point the left arm at the grip, as tools/gen_sword_anims.py does. Returns
+    how far the fist ends up from it (blocks; the arms don't bend). */
+function gripLeft() {
+  const arm = joints.rightArm, left = joints.leftArm;
+  const fist = new THREE.Vector3(0, -HAND_DROP, 0).applyQuaternion(arm.quaternion).add(arm.position);
+  const blade = BLADE.clone().applyQuaternion(joints.sword.quaternion).applyQuaternion(arm.quaternion);
+  const d = fist.addScaledVector(blade, -GRIP_GAP).sub(left.position);
+  const n = d.length();
+  d.divideScalar(n);
+  left.rotation.set(Math.atan2(-d.z, -d.y), 0, Math.asin(Math.max(-1, Math.min(1, d.x))), "XYZ");
+  return n - HAND_DROP;
+}
+
 function applyPose(t) {
   for (const p of PARTS) {
     const s = sample(p.id, t);
@@ -373,6 +437,8 @@ function applyPose(t) {
     j.rotation.set(s.rot[0] * D2R, s.rot[1] * D2R, s.rot[2] * D2R, "XYZ");
     j.position.fromArray(DEF[p.id].rest).add(new THREE.Vector3(...s.pos));
   }
+  joints.sword.visible = drives("sword");
+  if (anim.leftGrip) gripMiss = gripLeft();
   rig.updateMatrixWorld(true);
 }
 
@@ -390,6 +456,8 @@ function bake() {
       if (p.id === "torso") v.set(0, 0.375, 0).applyMatrix4(j.matrixWorld);   // display anchor: the neck
       else j.getWorldPosition(v);
       j.getWorldQuaternion(q).normalize();
+      // the sword display hangs from the arm's anchor: keep its fist in place
+      if (p.id === "sword") v.add(new THREE.Vector3(0, HAND_DROP, 0).applyQuaternion(q));
       if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
       const s = Math.sqrt(Math.max(0, 1 - q.w * q.w));
       const angle = 2 * Math.acos(Math.min(1, q.w)) / D2R;
@@ -430,10 +498,18 @@ function selectPart(id) {
   selPart = id;
   if (id) {
     joints[id].userData.sel.visible = true;
-    gizmo.attach(joints[id]);
-  } else gizmo.detach();
+  }
+  attachGizmo();
   refreshFields();
   drawTimeline();
+}
+
+/** Is the selected part posed by the left hand's grip, not by its keys? */
+function gripped() { return selPart === "leftArm" && !!anim.leftGrip; }
+function attachGizmo() {
+  if (!selPart || gripped()) { gizmo.detach(); return; }
+  if (gizmo.object !== joints[selPart]) gizmo.attach(joints[selPart]);
+  if (selPart === "sword" && gizmo.mode === "translate") setMode("rotate");   // it stays in the hand
 }
 
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -444,7 +520,7 @@ renderer.domElement.addEventListener("pointerup", e => {
   const r = renderer.domElement.getBoundingClientRect();
   mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
-  const hit = ray.intersectObjects(meshes, false)[0];
+  const hit = ray.intersectObjects(meshes.filter(m => m.userData.part !== "sword" || drives("sword")), false)[0];
   if (hit) selectPart(hit.object.userData.part);
   else if (!gizmo.axis) selectPart(null);
 });
@@ -457,7 +533,11 @@ for (const e of EASES) easeSel.add(new Option(e, e));
 function refreshFields() {
   const on = !!selPart;
   $("partName").textContent = on ? PARTS.find(p => p.id === selPart).name : "Click a part";
-  for (const id of ["rx", "ry", "rz", "px", "py", "pz", "btnKey", "btnDelKey", "btnReset"]) $(id).disabled = !on;
+  for (const id of ["rx", "ry", "rz", "px", "py", "pz", "btnKey", "btnDelKey", "btnReset"]) $(id).disabled = !on || gripped();
+  for (const id of ["px", "py", "pz"]) if (selPart === "sword") $(id).disabled = true;
+  $("gripNote").textContent = !anim.leftGrip ? ""
+    : Math.abs(gripMiss) > 0.06 ? `Left hand is ${Math.abs(gripMiss).toFixed(2)} blocks off the grip here: move the right hand closer to the chest's middle.`
+    : "The left arm follows the sword by itself.";
   if (!on) { for (const id of ["rx", "ry", "rz", "px", "py", "pz"]) $(id).value = ""; return; }
   const s = sample(selPart, time);
   ["rx", "ry", "rz"].forEach((id, i) => { if (document.activeElement !== $(id)) $(id).value = +s.rot[i].toFixed(2); });
@@ -516,6 +596,7 @@ $("btnReset").onclick = () => {
 };
 
 function setMode(m) {
+  if (m === "translate" && selPart === "sword") { toast("The sword stays in the hand: rotate it, or move the right arm."); return; }
   gizmo.setMode(m);
   $("modeRot").classList.toggle("on", m === "rotate");
   $("modeMove").classList.toggle("on", m === "translate");
@@ -534,7 +615,30 @@ function refreshTop() {
   $("length").value = anim.length;
   $("loop").checked = anim.loop;
   $("step").value = anim.step;
+  $("leftGrip").checked = !!anim.leftGrip;
+  for (const p of PARTS) driveBoxes[p.id].checked = drives(p.id);
+  attachGizmo();
 }
+const driveBoxes = {};
+for (const p of PARTS) {
+  const l = document.createElement("label"), box = document.createElement("input");
+  box.type = "checkbox";
+  box.onchange = () => {
+    pushUndo();
+    anim.parts = PARTS.map(q => q.id).filter(id => driveBoxes[id].checked);
+    if (!anim.parts.length) { anim.parts = [p.id]; toast("A clip has to move something."); }
+    refreshAll();
+  };
+  l.append(box, " " + p.name);
+  $("drives").append(l);
+  driveBoxes[p.id] = box;
+}
+$("leftGrip").onchange = () => {
+  pushUndo();
+  anim.leftGrip = $("leftGrip").checked;
+  if (anim.leftGrip && !drives("sword")) anim.parts = [...PARTS.map(p => p.id).filter(drives), "sword"];
+  refreshAll();
+};
 $("length").addEventListener("change", () => {
   pushUndo();
   anim.length = Math.max(1, Math.min(2000, Math.round(+$("length").value || 1)));
@@ -562,6 +666,10 @@ async function listAnims(select) {
   sel.add(new Option(names.length ? "Open…" : "No saved animations", ""));
   for (const n of names) sel.add(new Option(n, n));
   sel.value = select && names.includes(select) ? select : "";
+  // a deleted clip can't stay in the game
+  swordSet.combo = swordSet.combo.filter(n => names.includes(n));
+  for (const s of ["idle", "walk", "run"]) if (!names.includes(swordSet[s])) swordSet[s] = "";
+  showSwordSet(names);
 }
 $("animList").addEventListener("change", async () => {
   const name = $("animList").value;
@@ -574,6 +682,63 @@ $("animList").addEventListener("change", async () => {
   time = 0; selKeys.clear();
   refreshAll();
 });
+/** A new swing: the sword's idle guard, keyed at both ends. */
+$("btnSwing").onclick = async () => {
+  const r = await fetch("/api/anim?name=" + (swordSet.idle || "sword_idle"));
+  if (!r.ok) { toast("No sword idle clip to take the guard pose from."); return; }
+  const guard = await r.json();
+  pushUndo();
+  anim = { ...blankAnim(), length: 20, step: 1, leftGrip: true, parts: PARTS.map(p => p.id) };
+  for (const p of PARTS) {
+    const k = (guard.tracks[p.id] || [])[0] || { rot: [0, 0, 0], pos: [0, 0, 0] };
+    anim.tracks[p.id] = [0, anim.length].map(t => ({ t, rot: [...k.rot], pos: [...k.pos], ease: "Sine", dir: "InOut" }));
+  }
+  $("animList").value = "";
+  time = 0; selKeys.clear();
+  refreshAll();
+  selectPart("rightArm");
+  toast("New swing. Move the playhead, pose the right arm, sword and torso; then name it and save.", 7000);
+};
+
+// ------------------------------------------------- the sword in game ----
+let swordSet = { idle: "", walk: "", run: "", combo: [] };
+async function loadSwordSet() {
+  swordSet = { ...swordSet, ...await (await fetch("/api/sword")).json() };
+}
+function showSwordSet(names) {
+  for (const [id, slot] of [["setIdle", "idle"], ["setWalk", "walk"], ["setRun", "run"]]) {
+    const sel = $(id);
+    sel.replaceChildren(new Option("(none)", ""), ...names.map(n => new Option(n, n)));
+    sel.value = names.includes(swordSet[slot]) ? swordSet[slot] : "";
+    sel.onchange = () => { swordSet[slot] = sel.value; saveSwordSet(); };
+  }
+  $("comboAdd").replaceChildren(new Option("Add a swing…", ""), ...names.map(n => new Option(n, n)));
+  $("comboAdd").onchange = () => { swordSet.combo.push($("comboAdd").value); saveSwordSet(); };
+  $("combo").replaceChildren(...swordSet.combo.map((n, i) => {
+    const row = document.createElement("div"), name = document.createElement("span");
+    row.className = "row";
+    name.className = "wide";
+    name.textContent = `${i + 1}. ${n}`;
+    const btn = (text, title, act) => {
+      const b = document.createElement("button");
+      b.textContent = text; b.title = title;
+      b.onclick = () => { act(swordSet.combo); saveSwordSet(); };
+      return b;
+    };
+    const up = btn("↑", "Earlier", c => c.splice(i - 1, 2, c[i], c[i - 1]));
+    up.disabled = i === 0;
+    row.append(name, up, btn("✕", "Take out of the combo", c => c.splice(i, 1)));
+    return row;
+  }));
+}
+async function saveSwordSet() {
+  const r = await fetch("/api/sword", { method: "POST", body: JSON.stringify(swordSet) });
+  const res = await r.json();
+  if (!r.ok) toast("Not saved: " + (res.error || res.log));
+  await loadSwordSet();
+  listAnims(anim.name);
+}
+
 $("btnNew").onclick = () => {
   pushUndo();
   anim = blankAnim(); time = 0; selKeys.clear();
@@ -921,7 +1086,7 @@ function frame(now) {
 
 defaultSkin();
 loadSkin("/skin.png?" + Date.now());
-listAnims();
+loadSwordSet().then(() => listAnims());
 refreshAll();
 resize();
 requestAnimationFrame(frame);

@@ -20,9 +20,9 @@
 // Missing slots fall back: run -> walk -> idle, swing_run / swing_walk ->
 // swing_idle; a set with no clip for a slot leaves it to the base.
 //
-// To add one: make the clips in the animation editor (python3
-// tools/anim_editor.py), set "parts" in their files, run
-// tools/gen_animations.py, then name them below.
+// To change the sword's: make clips in the animation editor (python3
+// tools/anim_editor.py) and pick them there under "Sword in game". Another
+// item needs a set of its own in animSetFor and animSetSlot.
 
 declare global "swingReq %uuid": num;
 
@@ -39,20 +39,8 @@ function animSetFor(held: item): str {
 /** Clip name for `slot` of override set `set`, or "" if the set has none. */
 function animSetSlot(set: str, slot: str): str {
     if (set == "sword") {
-        if (slot == "idle") {
-            return "sword_idle";
-        } else if (slot == "walk") {
-            return "sword_walk";
-        } else if (slot == "run") {
-            return "sword_run";
-        } else if (slot == "swing_idle") {
-            // motion capture (tools/mixamo_to_rig.py), all facing forward:
-            // a diagonal cut, a stepping slash, an overhead chop into a crouch
-            return "sword_slash,sword_lunge,sword_chop";
-        } else if (slot == "swing_walk") {
-            // the same, leaving the legs to the walk
-            return "sword_slash_upper,sword_lunge_upper,sword_chop_upper";
-        }
+        // picked in the animation editor (tools/anim_editor.py)
+        return swordSlot(slot);
     }
     return "";
 }

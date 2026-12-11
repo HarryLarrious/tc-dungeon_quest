@@ -1,0 +1,10 @@
+{
+ "idle": "sword_idle",
+ "walk": "sword_walk",
+ "run": "sword_run",
+ "combo": [
+  "sword_slash",
+  "sword_lunge",
+  "sword_chop"
+ ]
+}

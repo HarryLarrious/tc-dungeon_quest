@@ -8,6 +8,9 @@ Saving one also regenerates src/generated/animations.tc
 (tools/gen_animations.py); "Send to plot" places the plot code with the
 Terracotta client mod and switches back to play mode, so @anim <name> plays it.
 
+It also picks the clips the game uses with the sword (carry clips and the
+swing combo), kept in animations/sets/sword.json.
+
 The skin shown on the rig is tools/anim_editor/skin.png (load one from the
 editor; it isn't committed).
 """
@@ -22,6 +25,7 @@ import urllib.parse
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB = ROOT / "tools/anim_editor"
 ANIMS = ROOT / "animations"
+SWORD_SET = ANIMS / "sets/sword.json"
 SKIN = WEB / "skin.png"
 SCRIPTS = pathlib.Path.home() / ".claude/skills/terracotta/scripts"
 NAME = re.compile(r"^[a-z0-9_]{1,32}$")
@@ -70,6 +74,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not name or not f.exists():
                 return self.reply(404, {"error": "no such animation"})
             return self.reply(200, json.loads(f.read_text()))
+        if path == "/api/sword":
+            return self.reply(200, json.loads(SWORD_SET.read_text()) if SWORD_SET.exists() else {})
         return super().do_GET()
 
     def do_POST(self):
@@ -84,6 +90,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.reply(400, {"error": "name: 1-32 of a-z 0-9 _"})
             ANIMS.mkdir(exist_ok=True)
             (ANIMS / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
+            out, ok = regenerate()
+            return self.reply(200 if ok else 500, {"ok": ok, "log": out})
+        if path == "/api/sword":
+            try:
+                data = json.loads(self.body())
+                new = {s: str(data.get(s) or "") for s in ("idle", "walk", "run")}
+                new["combo"] = [str(n) for n in data.get("combo") or []]
+            except (ValueError, AttributeError, TypeError):
+                return self.reply(400, {"error": "bad json"})
+            for n in [new["idle"], new["walk"], new["run"], *new["combo"]]:
+                if n and not (NAME.match(n) and (ANIMS / f"{n}.json").exists()):
+                    return self.reply(400, {"error": f"no animation {n}"})
+            SWORD_SET.parent.mkdir(parents=True, exist_ok=True)
+            SWORD_SET.write_text(json.dumps(new, indent=1) + "\n")
             out, ok = regenerate()
             return self.reply(200 if ok else 500, {"ok": ok, "log": out})
         if path == "/api/skin":

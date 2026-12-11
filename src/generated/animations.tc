@@ -52,6 +52,27 @@ function clipFrames(name: str): list[str] {
     return none;
 }
 
+/** The sword's clip for `slot`, "" for none; the swings are a combo
+    ("a,b,c"). From animations/sets/sword.json, set in the editor. */
+function swordSlot(slot: str): str {
+    if (slot == "idle") {
+        return "sword_idle";
+    }
+    if (slot == "walk") {
+        return "sword_walk";
+    }
+    if (slot == "run") {
+        return "sword_run";
+    }
+    if (slot == "swing_idle") {
+        return "sword_slash,sword_lunge,sword_chop";
+    }
+    if (slot == "swing_walk") {
+        return "sword_slash_upper,sword_lunge_upper,sword_chop_upper";
+    }
+    return "";
+}
+
 function animFrames_sprint(): list[str] {
     return [
         "2,1",
