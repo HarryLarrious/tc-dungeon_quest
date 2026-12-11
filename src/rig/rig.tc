@@ -1,6 +1,6 @@
 // Player rig: a 3D player model made of six item displays, each holding a
 // player head with the player's skin. Every player gets one: it rides the
-// player, whose body the pack hides (see hidePlayerBody), so it moves with them,
+// player, whose body is invisible (see hidePlayerBody), so it moves with them,
 // and a loop turns it with their body and swings its arms and legs as they walk.
 //
 // The resource pack (resourcepack/) turns each head into a body part:
@@ -13,7 +13,7 @@
 // head, k = 0, is moved down 1024 * 6 so the shader can find it too); the
 // pack's entity shader reads k back from that height, moves the part back up
 // and maps the matching body part of the skin onto the cube. It also hides
-// your own rig in first person, and every player body in the world.
+// your own rig in first person; nothing unmarked is clipped.
 //
 // A rig faces away from its display yaw, so its yaw is the body yaw + 180.
 // Limbs are posed with the display's left rotation, which
@@ -179,15 +179,16 @@ function playerRig(): list[str] {
     return [];
 }
 
-/** Leave the player's body to the resource pack. Players stay plain visible
-    players: the pack's entity shader drops every player body in the world
-    (see entity.fsh), where the rigs stand in, while the inventory screen
-    still shows them. This clears what earlier versions used instead (an
-    Invisibility effect, then a barrier disguise), so a rig rides a real
-    player, 1.8 blocks up, on every screen. */
+/** Hide the player's body so only their rig shows: an endless Invisibility
+    effect, without particles or an icon. The game hides the body itself, so
+    the pack's shaders need no rule for players and clip only what is
+    marked. Held items and armour still draw (the stat items in the armour
+    slots have an empty head model, and the rig's sword draws nothing in
+    the hand). This also clears the barrier disguise of an earlier
+    version. */
 function hidePlayerBody() {
-    default.removePotionEffect(pot("Invisibility"));
     default.undisguise();
+    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
 }
 
 /** Hide the player's body and give them a fresh rig riding them. */

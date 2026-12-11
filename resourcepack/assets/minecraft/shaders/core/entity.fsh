@@ -130,27 +130,16 @@ vec4 calculateFinalColor(vec4 color) {
 }
 
 void main() {
-    // your own rig in first person. Only the rig's body parts clip: they are
-    // tagged by their marker (pushed down 1024 * part, decoded in entity.vsh
-    // as rigView.w = 1); the rig's sword (item shader) never does. The
-    // camera is then at your eyes, inside
-    // the rig's head, with the body right below it: drop every rig part
-    // within 1.2 blocks of the camera's vertical line, from 2.4 below to 0.6
-    // above it. In third person the camera is a few blocks away, so the
-    // rig draws as usual.
-    if (rigView.w > 0.5 && rigView.w < 1.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
+    // Clip your own rig in first person, and nothing else. Only the rig's
+    // body parts can clip: they are marked by their height (pushed down
+    // 1024 * part, decoded in entity.vsh as rigView.w = 1). Unmarked things,
+    // the rig's sword (item shader) and every other entity, always draw.
+    // In first person the camera is at your eyes, inside the rig's head,
+    // with the body right below it: drop every rig part within 1.2 blocks of
+    // the camera's vertical line, from 2.4 below to 0.6 above it. In third
+    // person the camera is a few blocks away, so the rig draws as usual.
+    if (rigView.w > 0.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6) {
         discard;
-    }
-    // every player body in the world: the rigs stand in for them. A player
-    // is drawn with their skin (64x64) and their cape, elytra and armor
-    // (64x32); the pack gives any mob the game uses with a texture of those
-    // sizes a double-size copy, so only players match. The GUI (inventory
-    // preview) isn't a world view and keeps them.
-    if (rigView.w > 1.5) {
-        ivec2 size = textureSize(Sampler0, 0);
-        if (size.x == 64 && (size.y == 64 || size.y == 32)) {
-            discard;
-        }
     }
     vec2 uv = texCoord0;
     if (uv.x > 1.5) {

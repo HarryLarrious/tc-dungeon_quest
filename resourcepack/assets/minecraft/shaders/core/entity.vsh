@@ -10,8 +10,9 @@
 // below the camera can only be a rig part: read k back from its height, move
 // the vertex back up, and pass k to the fragment shader inside the texture
 // coordinate (u + 2k). entity.fsh then maps the head texture onto the
-// matching body part of the skin, and hides your own rig in first person
-// and every player body in the world.
+// matching body part of the skin, and hides your own rig in first person.
+// Nothing unmarked is clipped: players hide their own bodies with
+// Invisibility (see hidePlayerBody in src/rig/rig.tc).
 
 #if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)
 #include <minecraft:light.glsl>
@@ -70,7 +71,7 @@ void main() {
         rigPart = floor((512.0 - Position.y) / 1024.0);
         pos.y += 1024.0 * rigPart;
     }
-    rigView = vec4(pos, rigPart > 0.0 ? 1.0 : (ProjMat[2][3] != 0.0 ? 2.0 : 0.0));
+    rigView = vec4(pos, rigPart > 0.0 ? 1.0 : 0.0);
     // the head comes as part 6 so it can be found too; it's drawn as part 0
     if (rigPart == 6.0) {
         rigPart = 0.0;
