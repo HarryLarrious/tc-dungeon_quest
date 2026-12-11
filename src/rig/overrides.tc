@@ -44,8 +44,12 @@ function animSetSlot(set: str, slot: str): str {
         } else if (slot == "run") {
             return "sword_run";
         } else if (slot == "swing_idle") {
-            // right-high to left-low, back up, overhead, level from the right
-            return "sword_slash,sword_rise,sword_chop,sword_sweep";
+            // motion capture (tools/mixamo_to_rig.py): a diagonal cut, a
+            // stepping slash, an overhead chop into a crouch, a spinning cut
+            return "sword_slash,sword_lunge,sword_chop,sword_spin";
+        } else if (slot == "swing_walk") {
+            // the same, leaving the legs to the walk
+            return "sword_slash_upper,sword_lunge_upper,sword_chop_upper,sword_spin_upper";
         }
     }
     return "";
@@ -61,8 +65,10 @@ function overrideClip(set: str, slot: str): str {
         order = ["run", "walk", "idle"];
     } else if (slot == "walk") {
         order = ["walk", "idle"];
-    } else if (slot == "swing_run" || slot == "swing_walk") {
-        order = [slot, "swing_idle"];
+    } else if (slot == "swing_run") {
+        order = ["swing_run", "swing_walk", "swing_idle"];
+    } else if (slot == "swing_walk") {
+        order = ["swing_walk", "swing_idle"];
     }
     for (line s of order) {
         line name = animSetSlot(set, s as str);

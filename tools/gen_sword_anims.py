@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Write the two-handed sword clips (animations/sword_*.json) and preview
-them (--preview: a strip of stick figures per clip, front and side view).
+"""Solve two-handed sword poses on the rig, and preview clips (a strip of
+stick figures per clip, front and side view). tools/mixamo_to_rig.py uses
+it to turn motion capture into the sword clips; clip() writes a hand-keyed
+one.
 
 The sword hangs off the rig's right arm (src/rig/rig.tc) with its blade
 leaning WRIST_TILT up out of the fist, so a clip only has to pose the arms
@@ -174,11 +176,14 @@ def preview(clips, path):
         for view_i, view in enumerate(("front", "side")):
             oy = (ci * 2 + view_i) * cell
             dr.text((4, oy + 4), f"{name}\n{view}", fill=(200, 200, 200))
-            for fi, (tr, er, ew, el) in enumerate(frames):
+            for fi, (tr, er, ew, el, *more) in enumerate(frames):
+                legs = more[0] if more else None
                 ox = 120 + fi * cell
                 P = lambda p: to_px(p, view, ox, oy)
-                feet = [np.array([0.125, 0, 0]), np.array([-0.125, 0, 0])]
                 hips = [world(tr, np.array([0.125, -0.375, 0])), world(tr, np.array([-0.125, -0.375, 0]))]
+                feet = [np.array([0.125, 0, 0]), np.array([-0.125, 0, 0])]
+                if legs:
+                    feet = [hips[i] + rot(tr) @ rot(legs[i]) @ np.array([0, -0.75, 0]) for i in range(2)]
                 for a, b in zip(feet, hips):
                     dr.line([P(a), P(b)], fill=(90, 90, 110), width=5)
                 neck = world(tr, np.array([0, 0.375, 0]))
@@ -200,78 +205,5 @@ def preview(clips, path):
     print("preview:", path)
 
 
-# --------------------------------------------------------------- clips ----
-def K(t, fist, blade, ease="Sine", d="InOut"):
-    return (t, fist, blade, ease, d)
-
-
-def T(t, r, ease="Sine", d="InOut"):
-    return (t, r, ease, d)
-
-
-# guard: fists in front of the belly, a little to the right; blade forward
-# and up, leaning in towards the middle
-GUARD_F = [0.06, -0.12, -0.36]
-GUARD_B = [-0.08, 0.75, -1.0]
-
-
-def guard(dx=0.0, dy=0.0, dz=0.0, db=(0, 0, 0)):
-    return [GUARD_F[0] + dx, GUARD_F[1] + dy, GUARD_F[2] + dz], [GUARD_B[i] + db[i] for i in range(3)]
-
-
-def main():
-    out = []
-    g = guard()
-    out.append(clip("sword_idle", 40, True, 4, [
-        K(0, *g), K(20, *guard(dy=0.025, db=(0, 0.05, 0))), K(40, *g)]))
-    out.append(clip("sword_walk", 20, True, 2, [
-        K(0, *guard(dx=0.02, dy=-0.02)), K(10, *guard(dx=-0.02, dy=0.03, db=(0, 0.06, 0))), K(20, *guard(dx=0.02, dy=-0.02))]))
-    # running: carried lower and out to the side, blade back over the shoulder
-    run_a = ([0.22, -0.22, -0.22], [0.25, 0.9, 0.35])
-    run_b = ([0.24, -0.17, -0.26], [0.25, 0.95, 0.25])
-    out.append(clip("sword_run", 12, True, 2, [K(0, *run_a), K(6, *run_b), K(12, *run_a)]))
-
-    # swings: a slower wind-up that eases into the top, a fast strike, a
-    # follow-through past the target, then an eased recovery to the guard
-    out.append(clip("sword_chop", 16, False, 1, [
-        K(0, *g, "Quad", "Out"),
-        K(5, [0.08, 0.55, 0.02], [0.02, 0.35, 1.0], "Quart", "In"),     # over the head, blade down the back
-        K(8, [0.0, -0.02, -0.52], [0.0, -0.35, -1.0], "Sine", "Out"),   # strike: in front, blade level-down
-        K(10, [-0.02, -0.25, -0.42], [0.0, -0.9, -0.5]),                # follow-through low
-        K(16, *g),
-    ], torso=[T(0, [0, 0, 0], "Quad", "Out"), T(5, [10, -10, 0], "Quart", "In"),
-              T(8, [-12, 6, 0], "Sine", "Out"), T(10, [-16, 4, 0]), T(16, [0, 0, 0])]))
-    out.append(clip("sword_slash", 15, False, 1, [
-        K(0, *g, "Quad", "Out"),
-        K(4, [0.34, 0.42, 0.02], [0.55, 0.6, 0.6], "Quart", "In"),       # high on the right, blade back
-        K(7, [0.04, 0.02, -0.52], [-0.35, -0.1, -1.0], "Sine", "Out"),   # across the front
-        K(9, [-0.28, -0.3, -0.32], [-0.85, -0.5, -0.25]),               # low on the left
-        K(15, *g),
-    ], torso=[T(0, [0, 0, 0], "Quad", "Out"), T(4, [4, -28, 0], "Quart", "In"),
-              T(7, [-8, 10, 0], "Sine", "Out"), T(9, [-12, 26, 0]), T(15, [0, 0, 0])]))
-    out.append(clip("sword_rise", 15, False, 1, [
-        K(0, *g, "Quad", "Out"),
-        K(4, [-0.26, -0.32, -0.12], [-0.7, -0.55, 0.45], "Quart", "In"),  # low on the left, blade back
-        K(7, [0.04, 0.05, -0.52], [0.3, 0.25, -1.0], "Sine", "Out"),     # up across the front
-        K(9, [0.3, 0.38, -0.3], [0.6, 0.8, -0.2]),                       # high on the right
-        K(15, *g),
-    ], torso=[T(0, [0, 0, 0], "Quad", "Out"), T(4, [-6, 24, 0], "Quart", "In"),
-              T(7, [-4, -6, 0], "Sine", "Out"), T(9, [4, -24, 0]), T(15, [0, 0, 0])]))
-    out.append(clip("sword_sweep", 16, False, 1, [
-        K(0, *g, "Quad", "Out"),
-        K(5, [0.38, 0.08, 0.06], [0.85, 0.15, 0.5], "Quart", "In"),      # wound up to the right, blade back
-        K(8, [0.02, 0.04, -0.55], [-0.1, 0.05, -1.0], "Sine", "Out"),    # level across the front
-        K(10, [-0.36, 0.0, -0.28], [-0.95, 0.0, -0.1]),                  # out to the left
-        K(16, *g),
-    ], torso=[T(0, [0, 0, 0], "Quad", "Out"), T(5, [0, -35, 0], "Quart", "In"),
-              T(8, [-6, 8, 0], "Sine", "Out"), T(10, [-8, 34, 0]), T(16, [0, 0, 0])]))
-    for old in ("sword_swing",):
-        p = ANIMS / f"{old}.json"
-        if p.exists():
-            p.unlink()
-    if "--preview" in sys.argv:
-        preview(out, sys.argv[sys.argv.index("--preview") + 1])
-
-
 if __name__ == "__main__":
-    main()
+    print("the sword clips come from motion capture now: see tools/mixamo_to_rig.py")
