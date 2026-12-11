@@ -46,12 +46,12 @@ function animSetSlot(set: str, slot: str): str {
         } else if (slot == "run") {
             return "sword_run";
         } else if (slot == "swing_idle") {
-            // motion capture (tools/mixamo_to_rig.py): a diagonal cut, a
-            // stepping slash, an overhead chop into a crouch, a spinning cut
-            return "sword_slash,sword_lunge,sword_chop,sword_spin";
+            // motion capture (tools/mixamo_to_rig.py), all facing forward:
+            // a diagonal cut, a stepping slash, an overhead chop into a crouch
+            return "sword_slash,sword_lunge,sword_chop";
         } else if (slot == "swing_walk") {
             // the same, leaving the legs to the walk
-            return "sword_slash_upper,sword_lunge_upper,sword_chop_upper,sword_spin_upper";
+            return "sword_slash_upper,sword_lunge_upper,sword_chop_upper";
         }
     }
     return "";

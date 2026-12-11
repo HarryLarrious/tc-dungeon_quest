@@ -396,8 +396,13 @@ function rigLoop() {
                 select reset;
             }
 
-            // head: where the player looks, relative to the body
-            if (global "animating %uuid" == 0) {
+            // head: where the player looks, relative to the body, unless the
+            // override clip drives it (a swing moves the head with the body)
+            line clipHead = 0;
+            if (ovName != "" && ovEnded == 0 && ovMask.find(0) > 0) {
+                clipHead = 1;
+            }
+            if (global "animating %uuid" == 0 && clipHead == 0) {
                 line wantYaw = num.clamp(wrap180(now.yaw - bodyYaw), -70, 70);
                 line wantPitch = num.clamp(now.pitch, -50, 50);
                 headYawVel = headYawVel + 0.0676 * (wantYaw - headYaw) - 0.52 * headYawVel;   // spring, w = 0.26/tick
@@ -527,7 +532,12 @@ function rigLoop() {
                                 ovTicks = 2;   // a swing from wherever the last one left off
                             }
                         }
-                        applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, 1);
+                        // a clip with the head turns it too (lookHead 0)
+                        line lookHead = 1;
+                        if (ovMask.find(0) > 0) {
+                            lookHead = 0;
+                        }
+                        applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, lookHead);
                         ovFrame += 1;
                         ovWait = ovStep;
                         if (ovFrame >= ovFrames.len()) {

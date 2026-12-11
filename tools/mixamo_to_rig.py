@@ -31,8 +31,11 @@ ANIMS = sa.ANIMS
 LEG = 0.75          # rig leg length, blocks
 
 # rig clip <- (Mixamo clip, speed, loop, step, swing). A carry clip drives
-# the arms (and sword); a swing also the torso and legs, plus a "_upper"
-# copy without legs for swinging on the move (the base keeps walking).
+# the arms (and sword); a swing also the torso, head and legs, plus a
+# "_upper" copy without legs for swinging on the move (the base keeps
+# walking). A swing always faces forward: the capture's turns (a slash
+# twists the body round) are left out, so the rig stays facing the way the
+# player faces, and spins are left out altogether.
 CLIPS = {
     "sword_idle": ("great sword idle", 1.0, True, 2, False),
     "sword_walk": ("great sword walk", 1.0, True, 2, False),
@@ -40,7 +43,6 @@ CLIPS = {
     "sword_slash": ("great sword slash", 1.3, False, 1, True),
     "sword_chop": ("great sword slash (3)", 1.3, False, 1, True),
     "sword_lunge": ("great sword slash (4)", 1.3, False, 1, True),
-    "sword_spin": ("great sword high spin attack", 1.2, False, 1, True),
 }
 GUARD_CLIP = "great sword idle"
 
@@ -110,6 +112,39 @@ def calibrate(guard):
 
 
 HIPS_REST = None     # the guard's hip height (set in main)
+HEAD_REST = None     # the guard's head bone axes, mocap frame (set in main)
+HEAD_REST_RIG = None # the guard's torso frame (set in main)
+
+
+def facing_forward(m):
+    """Rotation m without its turn about the vertical: lean and tilt stay,
+    and the torso faces straight ahead (-z)."""
+    fwd = m @ np.array([0.0, 0.0, -1.0])
+    yaw = math.atan2(-fwd[0], -fwd[2])
+    c, s = math.cos(-yaw), math.sin(-yaw)
+    undo = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    return undo @ m
+
+
+def head_on_torso(mo, f, rig_t):
+    """The head's turn since the guard pose, facing forward like the torso
+    (its nod and tilt stay), as a turn on the rig's torso `rig_t` (limited
+    to a natural range)."""
+    world = HEAD_REST_RIG.T @ mo.axes(f, "Head") @ HEAD_REST.T
+    rel = rig_t.T @ facing_forward(world)
+    e = euler_xyz(rel)
+    lim = (40.0, 30.0, 30.0)
+    e = [max(-l, min(l, a)) for a, l in zip(e, lim)]
+    return np.array(ga_euler_matrix(e))
+
+
+def ga_euler_matrix(e):
+    """Rotation matrix of three.js Euler XYZ (degrees)."""
+    x, y, z = (math.radians(a) for a in e)
+    rx = np.array([[1, 0, 0], [0, math.cos(x), -math.sin(x)], [0, math.sin(x), math.cos(x)]])
+    ry = np.array([[math.cos(y), 0, math.sin(y)], [0, 1, 0], [-math.sin(y), 0, math.cos(y)]])
+    rz = np.array([[math.cos(z), -math.sin(z), 0], [math.sin(z), math.cos(z), 0], [0, 0, 1]])
+    return rx @ ry @ rz
 
 
 def convert(name, mo, speed, loop, step, torso, legs, blade_local, rest):
@@ -127,7 +162,7 @@ def convert(name, mo, speed, loop, step, torso, legs, blade_local, rest):
     for t in range(length + 1):
         f = t / length * (mo.n - 1)
         rt = mo.torso(f)
-        rig_t = rest.T @ rt                       # the idle stance stands upright
+        rig_t = facing_forward(rest.T @ rt)       # the idle stance stands upright
         local = rt.T                              # mocap world -> its torso frame
         fist = sa.SHOULDER_R + local @ (mo.p(f, "RightHand") - mo.p(f, "RightArm")) / arm_len * sa.HAND_DROP
         blade = local @ (mo.axes(f, "RightHand") @ blade_local)
@@ -149,6 +184,9 @@ def convert(name, mo, speed, loop, step, torso, legs, blade_local, rest):
                 # crouch with the hips; the stiff legs splay to reach the feet
                 k["pos"] = [0, round(float(np.clip(mo.p(f, "Hips")[1] - HIPS_REST, -0.35, 0.15)), 3), 0]
             tracks["torso"].append(k)
+            # the head turns with the torso, and nods and turns on it as the
+            # capture's head does
+            tracks["head"].append(key(euler_xyz(head_on_torso(mo, f, rig_t))))
         if legs:
             leg_e = []
             for side, part in (("Right", "rightLeg"), ("Left", "leftLeg")):
@@ -157,7 +195,7 @@ def convert(name, mo, speed, loop, step, torso, legs, blade_local, rest):
                 tracks[part].append(key(le))
                 leg_e.append(le)
         solved.append((tr, e, w, left, leg_e))
-    parts = (["torso"] if torso else []) + (["rightLeg", "leftLeg"] if legs else []) + ["rightArm", "leftArm", "sword"]
+    parts = (["torso", "head"] if torso else []) + (["rightLeg", "leftLeg"] if legs else []) + ["rightArm", "leftArm", "sword"]
     anim = {"name": name, "length": length, "loop": loop, "step": step, "parts": parts, "tracks": tracks}
     (ANIMS / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
     print(f"{name}: {length} ticks from {mo.n} frames, left fist off the grip by at most {worst:.3f}")
@@ -169,8 +207,10 @@ def main():
     guard = Mocap(src / f"{GUARD_CLIP}.json")
     blade_local = calibrate(guard)
     rest = guard.torso(0)
-    global HIPS_REST
+    global HIPS_REST, HEAD_REST, HEAD_REST_RIG
     HIPS_REST = guard.p(0, "Hips")[1]
+    HEAD_REST = guard.axes(0, "Head")
+    HEAD_REST_RIG = rest
     out = []
     for name, (clip, speed, loop, step, swing) in CLIPS.items():
         mo = Mocap(src / f"{clip}.json")
