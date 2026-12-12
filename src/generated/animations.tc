@@ -3,7 +3,7 @@
 
 /** Names of the rig animations. */
 function animNames(): list[str] {
-    return ["dagger_backslash", "dagger_backslash_upper", "dagger_idle", "dagger_run", "dagger_slash", "dagger_slash_upper", "dagger_stab", "dagger_stab_upper", "dagger_walk", "greatsword_idle", "greatsword_run", "greatsword_walk", "sprint", "sword_backhand", "sword_backhand_upper", "sword_chop", "sword_chop_upper", "sword_idle", "sword_run", "sword_slash", "sword_slash_upper", "sword_walk", "walk", "wave"];
+    return ["dagger_backslash", "dagger_backslash_upper", "dagger_idle", "dagger_run", "dagger_slash", "dagger_slash_upper", "dagger_stab", "dagger_stab_upper", "dagger_walk", "greatsword_idle", "greatsword_run", "greatsword_swing1", "greatsword_walk", "sprint", "sword_backhand", "sword_backhand_upper", "sword_chop", "sword_chop_upper", "sword_idle", "sword_run", "sword_slash", "sword_slash_upper", "sword_walk", "walk", "wave"];
 }
 
 /** Frames of rig animation `name` (see tools/gen_animations.py), or [] if
@@ -44,6 +44,9 @@ function clipFrames(name: str): list[str] {
     }
     if (name == "greatsword_run") {
         return animFrames_greatsword_run();
+    }
+    if (name == "greatsword_swing1") {
+        return animFrames_greatsword_swing1();
     }
     if (name == "greatsword_walk") {
         return animFrames_greatsword_walk();
@@ -413,6 +416,23 @@ function animFrames_greatsword_run(): list[str] {
         "1,-0.003,1.4191,-0.16,-0.8897,-0.4448,0.1027,18.73;2,0.3611,1.4381,-0.0557,-0.7193,0.6883,-0.0946,33.66;3,-0.2689,1.3138,-0.2716,-0.0839,-0.1391,0.9867,52.45;4,0.1439,0.735,-0.1406,-0.9197,0.0439,-0.3901,11.34;5,-0.1313,0.6596,-0.2841,-0.9996,0.0047,0.0288,68.79;6,0.2826,0.2457,0.441,0.9705,-0.1154,-0.2119,161.56",
         "1,-0.0167,1.4508,-0.1252,-0.9683,-0.2244,0.1103,13.67;2,0.3557,1.4587,-0.0536,-0.5893,0.8053,-0.065,35.42;3,-0.2935,1.356,-0.218,0.0204,-0.0771,0.9968,50.85;4,0.1268,0.7393,-0.0173,-0.9993,-0.0337,0.016,53.63;5,-0.1239,0.8542,-0.2613,-0.992,-0.1235,0.0272,8.92;6,0.2999,0.2399,0.3779,0.9596,-0.1091,-0.2595,164.46",
         "1,-0.0081,1.437,-0.1678,-0.9934,-0.1143,0.0007,17.6;2,0.3642,1.4652,-0.1294,-0.6605,0.7428,-0.109,42.21;3,-0.2936,1.3557,-0.2489,-0.0917,0.0372,0.9951,50.06;4,0.1364,0.5197,-0.01,-0.9996,-0.0233,0.0163,113.08;5,-0.1364,0.6734,-0.0424,0.9956,-0.0932,-0.0046,45.32;6,0.3123,0.3123,0.456,0.9513,-0.1317,-0.2789,157.42",
+    ];
+}
+
+function animFrames_greatsword_swing1(): list[str] {
+    return [
+        "2,0,0,7",
+        "0,0,1.5,0,0,1,0,0;1,0,1.5,0,0,1,0,0;2,0.375,1.5,0,-1,0,0,24.05;3,-0.375,1.5,0,0.0815,0,0.9967,59.94;4,0.125,0.75,0,0,1,0,0;5,-0.125,0.75,0,0,1,0,0;6,0.375,0.2565,0.255,-1,0,0,179.13",
+        "2,0.375,1.5,0,1,0,0,48.71;3,-0.375,1.5,0,0.7315,0,0.6818,77.11;6,0.375,0.4229,-0.5366,-1,0,0,175.75",
+        "2,0.472,1.3393,0.0427,0.6637,0.4778,0.5756,97.4;3,-0.375,1.5,0,0.3657,0,0.9307,80.52;6,0.3347,1.3282,-1.171,-0.6349,-0.3783,0.6736,92.09",
+        "2,0.472,1.3393,0.0427,0.7723,0.5405,0.3338,124.4;3,-0.375,1.5,0,0.3075,0,0.9515,84.3;6,-0.3201,1.6028,-0.849,-0.3517,-0.1716,0.9203,73.96",
+        "2,0.472,1.3393,0.0427,0.8142,0.5606,0.1512,150.84;3,-0.375,1.5,0,0.0176,0,0.9998,87.39;6,-0.6387,1.7568,-0.2472,0.0475,0.1008,0.9938,69.44",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
     ];
 }
 
