@@ -370,6 +370,7 @@ function rigLoop() {
             line dz = now.z - last.z;
             line dist = num.root(dx * dx + dz * dz);
             last = now;
+            global "playerMove %uuid" = vec(dx, 0, dz);
             if (dist > 2) {
                 dist = 0;      // teleported
             }

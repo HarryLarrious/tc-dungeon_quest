@@ -15,152 +15,17 @@
 // a swing it sees coming, goes for a player who has just missed, and is
 // staggered by a lot of damage in a short time. Below a third of its health it
 // is in a frenzy: it hardly waits between attacks.
-//
-//   @mummy [how many]   raise mummies in front of you (@mummy clear: remove them)
+// What it shares with other enemies is in src/enemies/mob.tc.
 
-declare global "mobYaw %var(id)": num;
-declare global "mobHome %var(id)": loc;
-declare global "mobSide %var(id)": num;        // 1 or -1: which way round it goes
-declare global "mobAct %var(id)": str;         // clip of what it is doing, "" when free
-declare global "mobClip %var(id)": str;        // clip it shows
-declare global "mobFrame %var(id)": num;       // next frame of it
-declare global "mobDue %var(id)": num;         // brainTick that frame is due
-declare global "mobLocked %var(id)": num;      // 1: can't turn any more
-declare global "mobTarget %var(id)": str;      // player it is after, "" for none
-declare global "mobSeenAt %var(id)": loc;      // where it last saw them
-declare global "mobSeen %var(id)": num;        // and when
-declare global "mobWant %var(id)": str;        // idle, roam, chase, circle
-declare global "mobGoal %var(id)": loc;        // where it roams to
-declare global "mobUntil %var(id)": num;       // when it thinks of something new to do
-declare global "mobReady %var(id)": num;       // may attack again
-declare global "mobLashed %var(id)": num;      // may lash again
-declare global "mobDodged %var(id)": num;      // may hop back again
-declare global "mobLast %var(id)": str;        // its last attack
-declare global "mobPoise %var(id)": num;       // damage taken lately
-declare global "mobHitAt %var(id)": num;       // when it was last hit
-declare global "mobFirm %var(id)": num;        // can't be staggered before this
-declare global "mobFoes %var(id)": list[str];  // everyone who hit it
-
-/** Raise a mummy out of the ground at `spot`, facing that way. */
+/** Raise a mummy out of the ground. */
 function spawnMummy(spot: loc): num {
-    line at: loc = spot;
-    line yaw = at.yaw;
-    at.pitch = 0;
-    line id = addEnemy("mummy", "Mummy", at, 240, 0.4, 2);
-    // its displays are a little above its feet (LIFT in gen_mummy_anims.py): a
-    // display takes its light from where it is, and the floor is dark inside
-    at.y = at.y + 0.2;
-    line names: list[str] = ["torso", "head", "arm_r", "arm_l", "leg_r", "leg_l", "strip"];
-    line parts: list[str] = [];
-    repeat (line i to 7) {
-        game.spawnItemDisplay(at, item("bone").setModel("dq:mummy_" + (names[i] as str)));
-        if (i < 7) {
-            lastEntity.setDisplayScale(vec(2, 2, 2));
-        } else {
-            lastEntity.setDisplayScale(vec(0, 0, 0));       // the wrap is only there in a lash
-        }
-        if (i == 1) {
-            lastEntity.setDisplayShadow(0.5, 50);
-        }
-        lastEntity.setDisplayTeleportDuration(3);
-        lastEntity.setDisplayTranslation(0, -3, 0);         // in the ground until its first frame
-        parts.append(lastEntity.uuid);
-    }
-    global "enemyParts %var(id)" = parts;
-    select entitiesByUUID(parts);
-    selectedEntity.setRotation(0, yaw);
-    select reset;
-    // its bar goes where it goes: it stands at its feet too, drawn higher up
-    select entitiesByUUID(global "enemyBar %var(id)");
-    selectedEntity.teleport(at);
-    selectedEntity.setDisplayBillboard(type="Vertical");
-    selectedEntity.setDisplayTranslation(0, 2.15, 0);
-    selectedEntity.setDisplayTeleportDuration(3);
-    select reset;
-    at.y = at.y - 0.2;
-    line now = global "brainTick";
-    global "mobYaw %var(id)" = yaw;
-    global "mobHome %var(id)" = at;
-    global "mobGoal %var(id)" = at;
-    global "mobSeenAt %var(id)" = at;
-    global "mobSide %var(id)" = num.random(0, 1) * 2 - 1;
-    global "mobTarget %var(id)" = "";
-    global "mobWant %var(id)" = "idle";
-    global "mobLast %var(id)" = "";
-    global "mobFoes %var(id)" = [];
-    mummyDo(id, "rise");
-    global "mobDue %var(id)" = now + 4;        // (the client needs the displays first)
+    line id = spawnMob("mummy", "Mummy", spot, 240, ["torso", "head", "arm_r", "arm_l", "leg_r", "leg_l", "strip"]);
+    mummyStrip(id, 0, 0);
+    global "mobXp %var(id)" = 18;
+    global "mobWalk %var(id)" = 0.13;
+    global "mobRun %var(id)" = 0.33;
+    global "mobGap %var(id)" = 3.6;
     return id;
-}
-
-/** Start doing `clip` (an action: it plays once, then the mummy is free). */
-function mummyDo(id: num, clip: str) {
-    global "mobAct %var(id)" = clip;
-    global "mobLocked %var(id)" = 0;
-    mummyShow(id, clip);
-}
-
-/** Show `clip` from its start. */
-function mummyShow(id: num, clip: str) {
-    if (global "mobClip %var(id)" == "lash") {
-        mummyStrip(id, 0, 1);
-    }
-    global "mobClip %var(id)" = clip;
-    global "mobFrame %var(id)" = 1;
-    global "mobDue %var(id)" = global "brainTick";
-}
-
-/** Take all mummies away. */
-function clearMummies() {
-    for (line e of enemyList()) {
-        if (global "enemyKind %var(e)" == "mummy") {
-            removeEnemy(e as num);
-        }
-    }
-}
-
-// ------------------------------------------------------------------- clips
-
-/** Frame `n` of a clip, ready to show: a list of [part, translation, axis,
-    angle], [0, name] for an event, [-1, blocks] for a step forward and
-    [-2, blocks] for the wrap's length. Worked out once and kept. Frame 0 is
-    [ticks per frame, loops, frames]. */
-function mummyFrame(clip: str, n: num): list {
-    if (var.isType(global "mummyF %var(clip) %var(n)", type="List")) {
-        return global "mummyF %var(clip) %var(n)" as list;
-    }
-    line all: list[str] = mummyClip(clip);
-    line out: list = [];
-    if (n == 0) {
-        line meta: list = (all[1] as str).split(",");
-        out.append(num.parse(meta[1] as str));
-        out.append(num.parse(meta[2] as str));
-        out.append(all.len() - 1);
-    } else {
-        for (line part of (all[n + 1] as str).split(";")) {
-            line v: list = (part as str).split(",");
-            line kind: str = v[1] as str;
-            line one: list = [];
-            if (kind == "e") {
-                one.append(0);
-                one.append(v[2] as str);
-            } else if (kind == "m") {
-                one.append(-1);
-                one.append(num.parse(v[2] as str));
-            } else if (kind == "s") {
-                one.append(-2);
-                one.append(num.parse(v[2] as str));
-            } else {
-                one.append(num.parse(kind));
-                one.append(vec(num.parse(v[2] as str), num.parse(v[3] as str), num.parse(v[4] as str)));
-                one.append(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)));
-                one.append(num.parse(v[8] as str));
-            }
-            out.append(one);
-        }
-    }
-    global "mummyF %var(clip) %var(n)" = out;
-    return out;
 }
 
 /** Show the wrap `length` blocks long. */
@@ -176,83 +41,13 @@ function mummyStrip(id: num, length: num, ticks: num) {
     select reset;
 }
 
-/** Show the clip's next frame once it is due. Returns how far the mummy steps
-    forward in it. */
-function mummyAnimate(id: num): num {
-    line now = global "brainTick";
-    if (now < global "mobDue %var(id)") {
-        return 0;
-    }
-    line clip: str = global "mobClip %var(id)";
-    line n = global "mobFrame %var(id)";
-    line meta = mummyFrame(clip, 0);
-    line ticks = meta[1] as num;
-    if (n > meta[3] as num) {
-        if (meta[2] as num == 1) {
-            n = 1;
-        } else {
-            line ended: str = global "mobAct %var(id)";
-            global "mobAct %var(id)" = "";
-            mummyDone(id, ended);
-            return 0;
-        }
-    } else if (n == 1 && clip != "rise") {
-        ticks = 4;                             // glide in from whatever it was doing
-    }
-    global "mobFrame %var(id)" = n + 1;
-    global "mobDue %var(id)" = now + ticks;
-    line forward = 0;
-    line events: list[str] = [];
-    line parts: list[str] = global "enemyParts %var(id)";
-    for (line p of mummyFrame(clip, n)) {
-        line v: list = p as list;
-        line k = v[1] as num;
-        if (k > 0) {
-            select entitiesByUUID(parts[k] as str);
-            selectedEntity.setDisplayInterpolation(ticks, 0);
-            selectedEntity.setDisplayTranslation(v[2] as vec);
-            if (v[4] as num < 1) {
-                selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);     // a tiny angle would come out as NaN
-            } else {
-                selectedEntity.setDisplayRotationFromAxisAngle(v[3] as vec, v[4] as num);
-            }
-            select reset;
-        } else if (k == 0) {
-            events.append(v[2] as str);
-        } else if (k == -1) {
-            forward = v[2] as num;
-        } else {
-            mummyStrip(id, v[2] as num, ticks);
-        }
-    }
-    for (line e of events) {
-        mummyEvent(id, e as str);
-    }
-    return forward;
-}
-
-/** It has finished doing `what`. */
+/** It has finished an attack. */
 function mummyDone(id: num, what: str) {
-    line now = global "brainTick";
-    global "mobUntil %var(id)" = 0;
-    if (what == "death") {
-        removeEnemy(id);
-        return;
-    }
-    if (what == "claw" || what == "slam" || what == "lash") {
-        line pause = num.random(16, 44);
-        if (global "enemyHp %var(id)" < global "enemyMax %var(id)" / 3) {
-            pause = num.random(2, 12);         // in a frenzy
-        }
-        if (what == "lash") {
-            pause = 0;                         // it follows up on whoever it has pulled in
-            global "mobLashed %var(id)" = now + num.random(90, 150);
-        }
-        global "mobReady %var(id)" = now + pause;
-        global "mobLast %var(id)" = what;
-        global "mobSide %var(id)" = num.random(0, 1) * 2 - 1;
-    } else if (what == "stagger") {
-        global "mobReady %var(id)" = now + 10;
+    if (what == "claw" || what == "slam") {
+        mobPause(id, what, num.random(16, 44));
+    } else if (what == "lash") {
+        mobPause(id, what, 0);                 // it follows up on whoever it has pulled in
+        global "mobLashed %var(id)" = global "brainTick" + num.random(90, 150);
     }
 }
 
@@ -260,28 +55,15 @@ function mummyDone(id: num, what: str) {
 function mummyEvent(id: num, what: str) {
     line at: loc = global "enemyAt %var(id)";
     line yaw = global "mobYaw %var(id)";
-    if (what == "lock") {
-        global "mobLocked %var(id)" = 1;
-    } else if (what == "unlock") {
-        global "mobLocked %var(id)" = 0;
-    } else if (what == "eyes_on" || what == "eyes_off") {
-        line head: str = "dq:mummy_head";
-        if (what == "eyes_on") {
-            head = "dq:mummy_head_glow";
-            allPlayers.playSound(snd("Husk Ambient", 1.3, 0.6), at, source="Hostile Creatures");
-        }
-        line parts: list[str] = global "enemyParts %var(id)";
-        select entitiesByUUID(parts[2] as str);
-        selectedEntity.setItemDisplayItem(item("bone").setModel(head));
-        select reset;
+    if (what == "hiss") {
+        allPlayers.playSound(snd("Husk Ambient", 1.3, 0.6), at, source="Hostile Creatures");
+    } else if (what == "ouch") {
+        allPlayers.playSound(snd("Husk Hurt", num.random(0.7, 0.85, rounding="Decimal number"), 0.8), at, source="Hostile Creatures");
     } else if (what == "step") {
         allPlayers.playSound(snd("Husk Step", num.random(0.7, 0.85, rounding="Decimal number"), 0.35), at, source="Hostile Creatures");
     } else if (what == "drag") {
         allPlayers.playSound(snd("Sand Step", num.random(0.6, 0.75, rounding="Decimal number"), 0.45), at, source="Hostile Creatures");
         allPlayers.displayParticleEffect(par("Block", material="sand", amount=4, spreadHoriz=0.2, spreadVert=0.05), at + vec(0, 0.1, 0));
-    } else if (what == "burst") {
-        allPlayers.playSound(snd("Sand Break", 0.6, 1), at, source="Hostile Creatures");
-        allPlayers.displayParticleEffect(par("Block", material="sand", amount=40, spreadHoriz=0.4, spreadVert=0.15), at + vec(0, 0.2, 0));
     } else if (what == "roar") {
         allPlayers.playSound(snd("Husk Ambient", 0.6, 1.2), at, source="Hostile Creatures");
         allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=10, spreadHoriz=0.35, spreadVert=0.5), at + vec(0, 1.5, 0));
@@ -298,319 +80,16 @@ function mummyEvent(id: num, what: str) {
         allPlayers.playSound(snd("Iron Golem Attack", 0.6, 0.7), down, source="Hostile Creatures");
         allPlayers.displayParticleEffect(par("Block", material="sand", amount=50, spreadHoriz=0.7, spreadVert=0.1), down);
         allPlayers.displayParticleEffect(par("Dust Plume", amount=16, spreadHoriz=0.6, spreadVert=0.1), down);
-    } else if (what == "puff") {
-        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=24, spreadHoriz=0.35, spreadVert=0.5), at + vec(0, 1.2, 0));
     } else if (what == "dying") {
         allPlayers.playSound(snd("Husk Death", 0.7, 1), at, source="Hostile Creatures");
-    } else if (what == "thud" || what == "dust") {
-        allPlayers.playSound(snd("Sand Fall", 0.6, 1), at, source="Hostile Creatures");
-        line front: loc = at + vec(-0.5 * num.sin(yaw), 0.3, 0.5 * num.cos(yaw));
-        allPlayers.displayParticleEffect(par("Block", material="sand", amount=30, spreadHoriz=0.6, spreadVert=0.15), front);
-        allPlayers.displayParticleEffect(par("Dust Plume", amount=10, spreadHoriz=0.5, spreadVert=0.1), front);
     } else if (what == "hit") {
         if (global "mobAct %var(id)" == "slam") {
-            mummyHit(id, 2.6, 50, 24, 0.8);
+            mobHit(id, 2.6, 50, 24, 0.8);
         } else {
-            mummyHit(id, 2.3, 60, 10, 0.35);
+            mobHit(id, 2.3, 60, 10, 0.35);
         }
     } else if (what == "lash") {
-        mummyHit(id, 6.6, 9, 8, -1.1);
-    }
-}
-
-/** Hurt every player within `reach` and `arc` degrees either side of its
-    front, with nothing between. */
-function mummyHit(id: num, reach: num, arc: num, amount: num, push: num) {
-    line at: loc = global "enemyAt %var(id)";
-    line yaw = global "mobYaw %var(id)";
-    select allPlayers;
-    line players: list[str] = game.selectionTargetUUIDs;
-    select reset;
-    for (line uuid of players) {
-        line them: loc = global "playerAt %var(uuid)";
-        line dx = them.x - at.x;
-        line dz = them.z - at.z;
-        line far = num.root(dx * dx + dz * dz);
-        line off = num.abs(wrap180(num.atan2(-dx, dz) - yaw));
-        if (far <= reach && num.abs(them.y - at.y) < 1.8 && (off <= arc || far < 0.5)) {
-            if (clearBetween(at + vec(0, 1.4, 0), them + vec(0, 1.2, 0)) == 1) {
-                select playersByName(uuid as str);
-                start hurtPlayer(amount, at, push, targetMode="For each in selection");
-                select reset;
-            }
-        }
-    }
-}
-
-/** It was hit for `amount` by the player this runs for, (dx, dz) away. */
-function mummyHurt(id: num, amount: num, dx: num, dz: num) {
-    line act: str = global "mobAct %var(id)";
-    if (act == "death") {
-        return;
-    }
-    line now = global "brainTick";
-    line at: loc = global "enemyAt %var(id)";
-    line foes: list[str] = global "mobFoes %var(id)";
-    if (foes.find(default.uuid) == 0) {
-        foes.append(default.uuid);
-        global "mobFoes %var(id)" = foes;
-    }
-    allPlayers.playSound(snd("Husk Hurt", num.random(0.7, 0.85, rounding="Decimal number"), 0.8), at, source="Hostile Creatures");
-    allPlayers.displayParticleEffect(par("Block", material="sand", amount=14, spreadHoriz=0.25, spreadVert=0.35), at + vec(0, 1.3, 0));
-    drawEnemyBar(id, "");
-    if (global "enemyHp %var(id)" <= 0) {
-        mummyDo(id, "death");
-        line coins = num.random(2, 5);
-        select playersByName(foes);
-        start enemyReward(18, coins, targetMode="For each in selection");
-        select reset;
-        return;
-    }
-    if (global "mobTarget %var(id)" == "") {
-        global "mobTarget %var(id)" = default.uuid;      // (too busy being hit to rasp about it)
-    }
-    global "mobSeenAt %var(id)" = default.location;
-    global "mobSeen %var(id)" = now;
-    if (act == "rise") {
-        return;
-    }
-    if (now - global "mobHitAt %var(id)" > 50) {
-        global "mobPoise %var(id)" = 0;
-    }
-    global "mobHitAt %var(id)" = now;
-    global "mobPoise %var(id)" += amount;
-    line far = num.max(0.3, num.root(dx * dx + dz * dz));
-    if (global "mobPoise %var(id)" >= global "enemyMax %var(id)" * 0.35 && now >= global "mobFirm %var(id)") {
-        global "mobPoise %var(id)" = 0;
-        global "mobFirm %var(id)" = now + 110;
-        global "mobYaw %var(id)" = num.atan2(dx, -1 * dz);       // it reels away from them
-        mummyDo(id, "stagger");
-    } else if (act == "") {
-        enemyShove(id, dx / far * 0.15, dz / far * 0.15);
-    }
-}
-
-// --------------------------------------------------------------- behaviour
-
-/** Two ticks of a mummy's life. */
-function mummyStep(id: num, players: list[str]) {
-    line now = global "brainTick";
-    line before: loc = global "enemyAt %var(id)";
-    line yaw = global "mobYaw %var(id)";
-    line act: str = global "mobAct %var(id)";
-
-    if (act == "" && (now / 2 + id) % 3 == 0) {
-        mummyThink(id, players);
-        act = global "mobAct %var(id)";
-    }
-    line forward = mummyAnimate(id);
-    if (enemyList().find(id) == 0) {
-        return;                                // it crumbled away
-    }
-    line at: loc = global "enemyAt %var(id)";
-    line target: str = global "mobTarget %var(id)";
-    line goal: loc = global "mobSeenAt %var(id)";
-    line dx = goal.x - at.x;
-    line dz = goal.z - at.z;
-    line far = num.max(0.01, num.root(dx * dx + dz * dz));
-    line facing = num.atan2(-dx, dz);
-
-    if (act != "") {
-        // busy: it only steps as its clip does, and follows its target round
-        // until it commits
-        if (target != "" && global "mobLocked %var(id)" == 0 && act != "death" && act != "stagger" && act != "rise") {
-            yaw = turnTo(yaw, facing, 9);
-        }
-        if (forward != 0) {
-            line room = 1;
-            if (forward > 0 && target != "" && far < 1) {
-                room = 0;                      // not through them
-            }
-            if (room == 1) {
-                enemyShove(id, -1 * num.sin(yaw) * forward, num.cos(yaw) * forward);
-            }
-        }
-    } else {
-        line want: str = global "mobWant %var(id)";
-        line clip: str = "idle";
-        if (want == "chase" && far > 1.3) {
-            clip = "run";
-            line took = enemyWalk(id, dx, dz, 0.33);
-            if (took == 999) {
-                clip = "idle";
-            } else {
-                yaw = turnTo(yaw, took, 18);
-            }
-        } else if (want == "circle") {
-            // round the target at about 3.6 blocks, facing it
-            clip = "walk";
-            line side = global "mobSide %var(id)";
-            line pull = num.clamp((far - 3.6) * 0.8, -1, 1);
-            line took = enemyWalk(id, dx / far * pull - dz / far * side, dz / far * pull + dx / far * side, 0.13);
-            if (took == 999) {
-                global "mobSide %var(id)" = -1 * side;
-                clip = "idle";
-            }
-            yaw = turnTo(yaw, facing, 12);
-        } else if (want == "roam") {
-            line there: loc = global "mobGoal %var(id)";
-            line rx = there.x - at.x;
-            line rz = there.z - at.z;
-            if (num.root(rx * rx + rz * rz) > 0.5) {
-                clip = "walk";
-                line took = enemyWalk(id, rx, rz, 0.13);
-                if (took == 999) {
-                    global "mobWant %var(id)" = "idle";
-                } else {
-                    yaw = turnTo(yaw, took, 8);
-                }
-            } else {
-                global "mobWant %var(id)" = "idle";
-            }
-        } else if (target != "") {
-            yaw = turnTo(yaw, facing, 12);
-        }
-        if (clip != global "mobClip %var(id)") {
-            mummyShow(id, clip);
-        }
-    }
-
-    // not into each other
-    if (act != "rise" && act != "death") {
-        for (line o of enemyList()) {
-            if (o as num != id && global "enemyKind %var(o)" == "mummy") {
-                line other: loc = global "enemyAt %var(o)" as loc;
-                line me: loc = global "enemyAt %var(id)";
-                line ox = me.x - other.x;
-                line oz = me.z - other.z;
-                line gap = num.root(ox * ox + oz * oz);
-                if (gap < 1.1 && gap > 0.05) {
-                    enemyShove(id, ox / gap * 0.08, oz / gap * 0.08);
-                }
-            }
-        }
-    }
-
-    line after: loc = global "enemyAt %var(id)";
-    if (after != before || num.abs(wrap180(yaw - global "mobYaw %var(id)")) > 0.2) {
-        global "mobYaw %var(id)" = yaw;
-        after.yaw = yaw;
-        after.pitch = 0;
-        after.y = after.y + 0.2;
-        line parts: list[str] = global "enemyParts %var(id)";
-        select entitiesByUUID(parts);
-        selectedEntity.teleport(after);
-        select reset;
-        select entitiesByUUID(global "enemyBar %var(id)");
-        selectedEntity.teleport(after);
-        select reset;
-    }
-}
-
-/** Can it notice the player at `them`: near and moving or swinging, or in
-    front of it in plain sight? */
-function mummySenses(id: num, uuid: str, them: loc): num {
-    line at: loc = global "enemyAt %var(id)";
-    line dx = them.x - at.x;
-    line dz = them.z - at.z;
-    line far = num.root(dx * dx + dz * dz);
-    if (far > 18 || num.abs(them.y - at.y) > 5 || global "playerSafe %var(uuid)" > global "brainTick" + 20) {
-        return 0;
-    }
-    if (far < 3.5 || (far < 9 && global "brainTick" - global "playerSwung %var(uuid)" < 10)) {
-        return 1;                              // heard
-    }
-    line half = 65;
-    if (global "mobTarget %var(id)" != "") {
-        half = 180;                            // it is already looking for them
-    }
-    if (num.abs(wrap180(num.atan2(-dx, dz) - global "mobYaw %var(id)")) > half) {
-        return 0;
-    }
-    return clearBetween(at + vec(0, 1.8, 0), them + vec(0, 1.5, 0));
-}
-
-/** Look about, then decide what to do next. */
-function mummyThink(id: num, players: list[str]) {
-    line now = global "brainTick";
-    line at: loc = global "enemyAt %var(id)";
-    line target: str = global "mobTarget %var(id)";
-
-    // the nearest player it notices; the one it is after counts as nearer
-    line best: str = "";
-    line bestFar = 99;
-    line bestAt: loc = at;
-    for (line p of players) {
-        line uuid: str = p as str;
-        if (var.isType(global "playerAt %var(uuid)", type="Location")) {
-            line them: loc = global "playerAt %var(uuid)";
-            if (mummySenses(id, uuid, them) == 1) {
-                line px = them.x - at.x;
-                line pz = them.z - at.z;
-                line pfar = num.root(px * px + pz * pz);
-                if (uuid == target) {
-                    pfar -= 2.5;
-                }
-                if (pfar < bestFar) {
-                    best = uuid;
-                    bestFar = pfar;
-                    bestAt = them;
-                }
-            }
-        }
-    }
-    if (best != "") {
-        global "mobTarget %var(id)" = best;
-        global "mobSeenAt %var(id)" = bestAt;
-        global "mobSeen %var(id)" = now;
-        if (target == "") {
-            mummyDo(id, "alert");
-            // its rasp wakes the others near it: they go and look
-            for (line o of enemyList()) {
-                if (o as num != id && global "enemyKind %var(o)" == "mummy" && global "mobTarget %var(o)" == "") {
-                    line friend: loc = global "enemyAt %var(o)" as loc;
-                    if (num.abs(friend.x - at.x) < 10 && num.abs(friend.z - at.z) < 10) {
-                        global "mobTarget %var(o)" = best;
-                        global "mobSeenAt %var(o)" = bestAt;
-                        global "mobSeen %var(o)" = now;
-                        global "mobReady %var(o)" = now + num.random(10, 40);
-                    }
-                }
-            }
-            return;
-        }
-        mummyFight(id, best, bestAt);
-        return;
-    }
-
-    if (target != "") {
-        // out of sight: go to where they were, look about, give up
-        line seenAt: loc = global "mobSeenAt %var(id)";
-        line sx = seenAt.x - at.x;
-        line sz = seenAt.z - at.z;
-        if (now - global "mobSeen %var(id)" < 140 && num.root(sx * sx + sz * sz) > 1.5) {
-            global "mobWant %var(id)" = "chase";
-        } else {
-            global "mobWant %var(id)" = "idle";
-            if (now - global "mobSeen %var(id)" > 180) {
-                global "mobTarget %var(id)" = "";
-            }
-        }
-        return;
-    }
-
-    // nobody: shamble about near home, with long pauses
-    if (now >= global "mobUntil %var(id)") {
-        global "mobUntil %var(id)" = now + num.random(60, 180);
-        if (num.random(1, 3) > 1) {
-            line home: loc = global "mobHome %var(id)";
-            home.x = home.x + num.randomd(-4, 4);
-            home.z = home.z + num.randomd(-4, 4);
-            global "mobGoal %var(id)" = home;
-            global "mobWant %var(id)" = "roam";
-        } else {
-            global "mobWant %var(id)" = "idle";
-        }
+        mobHit(id, 6.6, 9, 8, -1.1);
     }
 }
 
@@ -633,21 +112,13 @@ function mummyFight(id: num, uuid: str, them: loc) {
     if (far < 3.4 && swung <= 6 && facesMe == 1 && now >= global "mobDodged %var(id)") {
         global "mobDodged %var(id)" = now + 50;
         if (num.random(1, 4) == 1) {
-            mummyDo(id, "back");
+            mobDo(id, "back");
             return;
         }
     }
 
     // no more than two go for one player at a time
-    line others = 0;
-    for (line o of enemyList()) {
-        if (o as num != id && global "enemyKind %var(o)" == "mummy" && global "mobTarget %var(o)" == uuid) {
-            line does: str = global "mobAct %var(o)" as str;
-            if (does == "claw" || does == "slam" || does == "lash") {
-                others += 1;
-            }
-        }
-    }
+    line others = mobRivals(id, uuid);
 
     line claw = 0;
     line slam = 0;
@@ -676,45 +147,16 @@ function mummyFight(id: num, uuid: str, them: loc) {
     }
     line move = 55;                            // closing in or circling, when no attack is worth more
     if (claw > slam && claw > lash && claw > 30) {
-        mummyDo(id, "claw");
+        mobDo(id, "claw");
     } else if (slam > lash && slam > 30) {
-        mummyDo(id, "slam");
+        mobDo(id, "slam");
     } else if (lash > move) {
-        mummyDo(id, "lash");
+        mobDo(id, "lash");
     } else if (now >= global "mobReady %var(id)" && others < 2) {
         global "mobWant %var(id)" = "chase";
     } else if (far > 6) {
         global "mobWant %var(id)" = "chase";
     } else {
         global "mobWant %var(id)" = "circle";
-    }
-}
-
-/** Body of @mummy [how many | clear]. */
-function mummyCommand() {
-    line args: list = event.commandArguments;
-    line what: str = "";
-    if (args.len() > 0) {
-        what = args[args.len()] as str;
-    }
-    if (what == "clear") {
-        clearMummies();
-        return;
-    }
-    line count = 1;
-    if (what != "" && what != "mummy") {
-        count = num.clamp(num.parse(what), 1, 6);
-    }
-    line me: loc = default.location;
-    repeat (line i to count) {
-        line yaw = me.yaw + (i - (count + 1) / 2) * 22;
-        line x = me.x - num.sin(yaw) * 7;
-        line z = me.z + num.cos(yaw) * 7;
-        line y = floorAt(x, me.y, z);
-        if (y > -999) {
-            spawnMummy(loc(x, y, z, 0, wrap180(yaw + 180)));
-        } else {
-            default.sendMessage(s"<red>no room for a mummy there</red>");
-        }
     }
 }

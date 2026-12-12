@@ -1,6 +1,7 @@
 // What every enemy that fights shares: the loop that runs them, where the
 // players are, finding its way, and hitting players. What one kind does is in
-// its own file (src/enemies/mummy.tc).
+// its own file (src/enemies/mummy.tc, src/enemies/wraith.tc), and how they
+// behave in src/enemies/mob.tc.
 //
 // Positions come from the rig's loop (src/rig/rig.tc), which notes down where
 // its player is every tick and when they swing.
@@ -8,6 +9,7 @@
 declare global "brainKeeper": num;
 declare global "brainTick": num;               // ticks, counted by the loop below (2 at a time)
 declare global "playerAt %var(uuid)": loc;     // every player's place, kept by rigLoop
+declare global "playerMove %var(uuid)": vec;   // how far they moved in the last tick
 declare global "playerSwung %var(uuid)": num;  // brainTick of their last swing
 declare global "playerSafe %var(uuid)": num;   // can't be hit before this brainTick
 declare global "playerSafe %uuid": num;
@@ -18,7 +20,7 @@ declare global "joinedAt %uuid": loc;          // where a beaten player goes bac
 process runEnemies() {
     global "brainKeeper" += 1;                 // a newer one takes over
     line mine = global "brainKeeper";
-    clearMummies();
+    clearMobs("");
     while (global "brainKeeper" == mine && game.playerCount > 0) {
         global "brainTick" += 2;
         line all = enemyList();
@@ -29,8 +31,8 @@ process runEnemies() {
             select reset;
         }
         for (line e of all) {
-            if (global "enemyKind %var(e)" == "mummy") {
-                mummyStep(e as num, players);
+            if (global "enemyKind %var(e)" != "dummy") {
+                mobStep(e as num, players);
             }
         }
         wait(2);

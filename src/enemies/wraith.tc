@@ -1,0 +1,225 @@
+// The sand wraith: a player character made of sand, with a whirl of it for
+// legs (dq:wraith_*, tools/gen_wraith_model.py; clips tools/gen_wraith_anims.py,
+// src/generated/wraith.tc). What it shares with other enemies is in
+// src/enemies/mob.tc.
+//
+// The opposite of the mummy: quick and frail, and it keeps about 6 blocks
+// away. Its eyes turn from teal to orange while it winds up an attack:
+//
+//   blast   gathers sand over its head and throws it where you are heading:
+//           it hurts and slows you down; change direction
+//   dive    spins itself into the ground, where nothing can hit it, and comes
+//           for you as a moving heap of sand. The heap stops and shakes before
+//           it bursts out: get away from it, then hit it while it is spent
+//   spin    up close: whirls round twice with its arms out
+//
+// It may also dive out of the way of a swing.
+
+/** Raise a sand wraith out of the ground. */
+function spawnWraith(spot: loc): num {
+    line id = spawnMob("wraith", "Sand Wraith", spot, 150, ["torso", "head", "arm_r", "arm_l", "whirl_1", "whirl_2", "whirl_3", "mound"]);
+    global "mobXp %var(id)" = 22;
+    global "mobWalk %var(id)" = 0.22;
+    global "mobRun %var(id)" = 0.4;
+    global "mobGap %var(id)" = 6;
+    return id;
+}
+
+/** It has finished an attack. */
+function wraithDone(id: num, what: str) {
+    if (what == "dive") {
+        mobDo(id, "under");
+        global "mobUntil %var(id)" = global "brainTick" + 70;
+    } else if (what == "erupt") {
+        mobPause(id, what, num.random(20, 40));
+        global "mobLashed %var(id)" = global "brainTick" + num.random(110, 190);
+    } else if (what == "spin" || what == "blast") {
+        mobPause(id, what, num.random(20, 46));
+    }
+}
+
+/** Two ticks in the ground: after its target, (dx, dz) and `far` away, until it
+    is under them or has had enough. */
+function wraithUnder(id: num, dx: num, dz: num, far: num) {
+    if (far < 0.7 || global "brainTick" >= global "mobUntil %var(id)") {
+        mobDo(id, "erupt");
+        return;
+    }
+    if (enemyWalk(id, dx, dz, num.min(0.62, far)) == 999) {
+        mobDo(id, "erupt");
+    }
+}
+
+/** Something in a clip that is heard, seen or felt. */
+function wraithEvent(id: num, what: str) {
+    line at: loc = global "enemyAt %var(id)";
+    if (what == "hiss") {
+        allPlayers.playSound(snd("Breeze Inhale", 0.7, 0.6), at, source="Hostile Creatures");
+    } else if (what == "ouch") {
+        allPlayers.playSound(snd("Sand Break", num.random(1.1, 1.3, rounding="Decimal number"), 0.8), at, source="Hostile Creatures");
+        allPlayers.playSound(snd("Breeze Hurt", 0.7, 0.5), at, source="Hostile Creatures");
+    } else if (what == "howl") {
+        allPlayers.playSound(snd("Breeze Idle (Ground)", 0.6, 1), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=14, spreadHoriz=0.4, spreadVert=0.5), at + vec(0, 1.5, 0));
+    } else if (what == "wind") {
+        allPlayers.playSound(snd("Sand Step", num.random(1.1, 1.4, rounding="Decimal number"), 0.2), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=3, spreadHoriz=0.15, spreadVert=0.1), at + vec(0, 0.3, 0));
+    } else if (what == "gather") {
+        allPlayers.playSound(snd("Brushing Sand", 0.7, 0.8), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=16, spreadHoriz=0.4, spreadVert=0.2), at + vec(0, 2.3, 0));
+    } else if (what == "throw") {
+        allPlayers.playSound(snd("Breeze Shoot", 0.7, 0.8), at, source="Hostile Creatures");
+        start throwSand(at, global "mobTarget %var(id)", global "mobYaw %var(id)");
+    } else if (what == "whirl") {
+        allPlayers.playSound(snd("Breeze Whirl", 1.1, 1), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=30, spreadHoriz=1, spreadVert=0.3), at + vec(0, 1, 0));
+    } else if (what == "rumble") {
+        allPlayers.playSound(snd("Sand Hit", 0.5, 1), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Block", material="sand", amount=24, spreadHoriz=0.6, spreadVert=0.05), at + vec(0, 0.25, 0));
+    } else if (what == "trail") {
+        allPlayers.playSound(snd("Sand Step", 0.5, 0.8), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Block", material="sand", amount=10, spreadHoriz=0.35, spreadVert=0.05), at + vec(0, 0.2, 0));
+    } else if (what == "gone") {
+        global "enemyRadius %var(id)" = -99;   // no swing reaches it down there
+    } else if (what == "back") {
+        global "enemyRadius %var(id)" = 0.4;
+    } else if (what == "quake") {
+        allPlayers.playSound(snd("Breeze Wind Burst", 0.7, 0.8), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Dust Plume", amount=24, spreadHoriz=0.6, spreadVert=0.2), at + vec(0, 0.4, 0));
+    } else if (what == "dying") {
+        allPlayers.playSound(snd("Breeze Death", 0.6, 1), at, source="Hostile Creatures");
+    } else if (what == "hit") {
+        if (global "mobAct %var(id)" == "erupt") {
+            mobHit(id, 1.6, 180, 18, 0.5);
+        } else {
+            mobHit(id, 2.2, 180, 8, 0.4);
+        }
+    }
+}
+
+/** A ball of sand from a wraith at `at` facing `yaw`, thrown at where player
+    `uuid` will be when it gets there if they keep going. */
+process throwSand(at: loc, uuid: str, yaw: num) {
+    line ball: loc = at + vec(-0.7 * num.sin(yaw), 1.5, 0.7 * num.cos(yaw));
+    line aim: loc = ball + vec(-5 * num.sin(yaw), -0.4, 5 * num.cos(yaw));
+    line speed = 1.3;                          // blocks every 2 ticks
+    if (var.isType(global "playerAt %var(uuid)", type="Location")) {
+        line them: loc = global "playerAt %var(uuid)";
+        line going: vec = global "playerMove %var(uuid)";
+        line ax = them.x - ball.x;
+        line az = them.z - ball.z;
+        line ticks = num.root(ax * ax + az * az) / speed * 2;
+        aim = them + vec(going.x * ticks * 0.8, 1, going.z * ticks * 0.8);
+    }
+    line dx = aim.x - ball.x;
+    line dy = aim.y - ball.y;
+    line dz = aim.z - ball.z;
+    line far = num.max(0.5, num.root(dx * dx + dy * dy + dz * dz));
+    line step: vec = vec(dx / far * speed / 2, dy / far * speed / 2, dz / far * speed / 2);
+    ball.yaw = 0;
+    ball.pitch = 0;
+    game.spawnItemDisplay(ball, item("sand").setModel("dq:wraith_ball"));
+    line shown: str = lastEntity.uuid;
+    lastEntity.setDisplayScale(vec(2, 2, 2));
+    lastEntity.setDisplayTeleportDuration(2);
+    line flying = 1;
+    repeat (line i to 12) {
+        repeat (line half to 2) {
+            line next: loc = ball + step;
+            if (flying == 1 && clearBetween(ball, next) == 0) {
+                flying = 0;
+            }
+            if (flying == 1) {
+                ball = next;
+                select allPlayers;
+                line players: list[str] = game.selectionTargetUUIDs;
+                select reset;
+                for (line p of players) {
+                    line me: loc = global "playerAt %var(p)" as loc;
+                    line px = me.x - ball.x;
+                    line pz = me.z - ball.z;
+                    line up = ball.y - me.y;
+                    if (flying == 1 && px * px + pz * pz < 0.64 && up > -0.3 && up < 2.1) {
+                        flying = 0;
+                        select playersByName(p as str);
+                        start hurtPlayer(12, ball - step * 2, 0.3, targetMode="For each in selection");
+                        start slowPlayer(targetMode="For each in selection");
+                        select reset;
+                    }
+                }
+            }
+        }
+        select entitiesByUUID(shown);
+        selectedEntity.teleport(ball);
+        select reset;
+        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=4, spreadHoriz=0.1, spreadVert=0.1), ball);
+        wait(2);
+        if (flying == 0) {
+            break;
+        }
+    }
+    allPlayers.playSound(snd("Sand Break", 0.9, 1), ball, source="Hostile Creatures");
+    allPlayers.displayParticleEffect(par("Block", material="sand", amount=30, spreadHoriz=0.25, spreadVert=0.25), ball);
+    select entitiesByUUID(shown);
+    selectedEntity.remove();
+    select reset;
+}
+
+/** Sand in their legs: the player is slower for two seconds. */
+process slowPlayer() {
+    default.givePotionEffect(pot("Slowness", 2, 40), showIcon="False", particles="None");
+}
+
+/** It sees its target at `them`: score what it could do, with some chance in
+    it, and do the best. */
+function wraithFight(id: num, uuid: str, them: loc) {
+    line now = global "brainTick";
+    line at: loc = global "enemyAt %var(id)";
+    line dx = them.x - at.x;
+    line dz = them.z - at.z;
+    line far = num.root(dx * dx + dz * dz);
+    line last: str = global "mobLast %var(id)";
+    line mayDive = 0;
+    if (now >= global "mobLashed %var(id)") {
+        mayDive = 1;
+    }
+
+    // a swing it sees coming: one time in three it slips into the ground
+    if (far < 3.4 && now - global "playerSwung %var(uuid)" <= 6 && mayDive == 1 && now >= global "mobDodged %var(id)") {
+        global "mobDodged %var(id)" = now + 40;
+        if (num.random(1, 3) == 1) {
+            mobDo(id, "dive");
+            return;
+        }
+    }
+
+    line others = mobRivals(id, uuid);
+    line spin = 0;
+    line blast = 0;
+    line dive = 0;
+    if (now >= global "mobReady %var(id)") {
+        if (far < 2.5 && others < 2) {
+            spin = 45 + num.random(0, 40);
+        }
+        if (far > 3.5 && far < 12) {
+            blast = 45 + num.random(0, 40);
+            if (last == "blast") {
+                blast -= 12;
+            }
+        }
+        if (mayDive == 1 && far < 11 && others < 2) {
+            dive = 32 + num.random(0, 48);
+        }
+    }
+    if (spin > 0 && spin >= dive) {
+        mobDo(id, "spin");
+    } else if (dive > 0 && dive > blast) {
+        mobDo(id, "dive");
+    } else if (blast > 0) {
+        mobDo(id, "blast");
+    } else if (far > 9) {
+        global "mobWant %var(id)" = "chase";
+    } else {
+        global "mobWant %var(id)" = "circle";
+    }
+}

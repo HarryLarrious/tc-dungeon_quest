@@ -1,22 +1,6 @@
 #!/usr/bin/env python3
-"""Write the mummy's clips into src/generated/mummy.tc.
-
-The mummy's displays all stand at its feet and turn with it (their entity
-yaw), so a clip is made once, in its own space, and works facing any way. A
-clip is a list of strings: first "ticks per frame,loops (0/1)", then frames:
-
-    "k,tx,ty,tz,ax,ay,az,angle;...;m,dist;e,name;s,len"
-
-k      a part: 1 torso 2 head 3 right arm 4 left arm 5 right leg 6 left leg
-       7 the strip of cloth
-m      how far it moves forward during the frame (blocks)
-e      something that happens now: step, hit, lock (stops turning), eyes_on,
-       eyes_off, ... (src/enemies/mummy.tc)
-s      the strip's length in blocks
-
-Only parts that changed are listed, except in a clip's first frame. Poses are
-written with front = -z, right = +x (as the models) and turned round at the
-end: a display's yaw 0 looks along +z.
+"""Write the mummy's clips into src/generated/mummy.tc (tools/mob_clips.py has
+the format and what all enemies' clips share).
 
 A pose: where the hips are, how the torso leans, the head, each arm and where
 each foot stands. Limbs are straight, like a player's: legs point from the
@@ -24,22 +8,13 @@ hips to the feet, and the hips are as high as that lets them be.
 """
 import copy
 import math
-import pathlib
 
 import numpy as np
 
 import gen_mummy_model as M
+from mob_clips import C, CLIPS, PX, R, clip, ease, keys, write
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "src/generated/mummy.tc"
-PX = 1 / 16
-LIFT = 0.2               # the displays are this far above its feet, or the floor's edges would darken it (mummy.tc)
 PARTS = ["torso", "head", "arm_r", "arm_l", "leg_r", "leg_l", "strip"]
-
-
-def R(axis, d):
-    a = math.radians(d); c, s = math.cos(a), math.sin(a)
-    return np.array({"x": [[1, 0, 0], [0, c, -s], [0, s, c]], "y": [[c, 0, s], [0, 1, 0], [-s, 0, c]], "z": [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[axis])
 
 
 # Angles in degrees. Torso: pitch + leans forward, yaw + turns to its left,
@@ -89,31 +64,6 @@ def solve(p):
 
 
 # ------------------------------------------------------------- key poses ---
-def ease(t, kind):
-    if kind == "in": return t * t * t
-    if kind == "out": return 1 - (1 - t) ** 3
-    if kind == "lin": return t
-    return t * t * (3 - 2 * t)
-
-
-def mix(a, b, t):
-    out = {}
-    for k in a:
-        out[k] = [x + (y - x) * t for x, y in zip(a[k], b[k])] if isinstance(a[k], list) else a[k] + (b[k] - a[k]) * t
-    return out
-
-
-def keys(step, *ks):
-    """ks: (tick, pose, ease into it). Frames at 0, step, 2 step, ..."""
-    out = []
-    for t in range(0, ks[-1][0] + 1, step):
-        for (t0, a, _), (t1, b, e) in zip(ks, ks[1:]):
-            if t0 <= t <= t1:
-                out.append(mix(a, b, ease((t - t0) / (t1 - t0), e)))
-                break
-    return out
-
-
 def gait(ticks, step, stride, crouch, lift, stance, poser):
     """A walk in place: each foot is on the ground for `stance` of the cycle,
     going back as fast as the body moves forward. Returns frames and the
@@ -138,9 +88,6 @@ def gait(ticks, step, stride, crouch, lift, stance, poser):
     return frames, stride * PX * step / ticks
 
 
-C = lambda ph, off=0: math.cos(2 * math.pi * (ph - off))
-
-
 def walker(p, ph):                                                  # a limp: it falls onto its left leg and drags the right
     p["hip"][0] = -.9 * C(ph, .78)
     p["lean"] = [15 + 3 * C(ph, .55), 7 * C(ph, .0), 7 * C(ph, .28)]
@@ -155,20 +102,6 @@ def runner(p, ph):                                                  # arms out, 
     p["head"] = [-24, -8 * C(ph, .05), 5 - 7 * C(ph, .35)]
     p["arm_r"] = [92 + 13 * C(ph, .5), 8, 8]
     p["arm_l"] = [84 + 13 * C(ph, .0), 8, 8]
-
-
-CLIPS = {}                                                          # name: (step, loops, frames, {frame: [events]}, {frame: move})
-
-
-def clip(name, step, loop, frames, events=None, moves=None):
-    """events: {tick: name or names}; moves: {(from tick, to tick): blocks}."""
-    ev, mv = {}, {}
-    for t, e in (events or {}).items():
-        ev.setdefault(min(t // step, len(frames) - 1), []).extend([e] if isinstance(e, str) else e)
-    for (a, b), d in (moves or {}).items():
-        n = (b - a) // step
-        for i in range(a // step, a // step + n): mv[i] = mv.get(i, 0) + d / n
-    CLIPS[name] = (step, loop, frames, ev, mv)
 
 
 def build():
@@ -241,58 +174,6 @@ def build():
          {0: ["eyes_off", "dying"], 16: "puff", 32: "thud", 40: "dust", 48: "dust"})
 
 
-# ---------------------------------------------------------------- output ---
-TURN = R("y", 180)
-
-
-def axis_angle(R_):
-    a = math.acos(max(-1, min(1, (np.trace(R_) - 1) / 2)))
-    if a < 1e-6: return np.array([0, 1, 0.0]), 0
-    if math.pi - a < 1e-3:
-        w = (R_ + np.eye(3)) / 2; i = int(np.argmax(np.diag(w)))
-        return w[i] / np.linalg.norm(w[i]), 180
-    v = np.array([R_[2, 1] - R_[1, 2], R_[0, 2] - R_[2, 0], R_[1, 0] - R_[0, 1]])
-    return v / np.linalg.norm(v), math.degrees(a)
-
-
-def num(v, n):
-    s = f"{v:.{n}f}".rstrip("0").rstrip(".") if n else f"{v:.0f}"
-    return "0" if s in ("-0", "") else s
-
-
-def lines(name):
-    step, loop, frames, ev, mv = CLIPS[name]
-    out, last = [f"{step},{loop}"], {}
-    for i, p in enumerate(frames):
-        bits = []
-        for k, part in enumerate(PARTS, 1):
-            if part == "strip" and name != "lash": continue
-            pos, Q = solve(p)[part]
-            ax, an = axis_angle(TURN @ Q @ TURN)
-            pos = TURN @ pos - [0, LIFT, 0]
-            s = ",".join([str(k)] + [num(v, 3) for v in pos] + [num(v, 3) for v in ax] + [num(an, 1)])
-            if last.get(k) != s: bits.append(s); last[k] = s
-        if name == "lash" and last.get("s") != num(p["strip"], 2):
-            last["s"] = num(p["strip"], 2); bits.append("s," + last["s"])
-        if mv.get(i): bits.append("m," + num(mv[i], 3))
-        bits += ["e," + e for e in ev.get(i, [])]
-        out.append(";".join(bits))
-    return out
-
-
-def main():
-    build()
-    src = ["// Generated by tools/gen_mummy_anims.py; don't edit.\n"]
-    for name in CLIPS:
-        ls = lines(name)
-        src.append(f"/** {name}: {(len(ls) - 1) * CLIPS[name][0]} ticks. */\nfunction mummy_{name}(): list[str] {{\n    return [\n" + "".join(f'        "{l}",\n' for l in ls) + "    ];\n}\n")
-        print(f"{name:8} {len(ls) - 1:3} frames, {sum(map(len, ls)):6} bytes")
-    src.append("/** Clip `name` of the mummy. */\nfunction mummyClip(name: str): list[str] {")
-    for name in CLIPS:
-        src.append(f'    if (name == "{name}") {{\n        return mummy_{name}();\n    }}')
-    src.append("    return [];\n}\n")
-    OUT.write_text("\n".join(src))
-
-
 if __name__ == "__main__":
-    main()
+    build()
+    write("mummy", PARTS, solve)

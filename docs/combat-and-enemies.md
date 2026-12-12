@@ -90,6 +90,23 @@ at them. Its eyes turn from teal to orange while it winds up.
 - 35% of its health in a short time staggers it; not again for 5.5 seconds.
 - Below a third of its health it hardly waits between attacks.
 
+### Sand wraith (built)
+
+`src/enemies/wraith.tc`, model `tools/gen_wraith_model.py`, clips `tools/gen_wraith_anims.py`.
+150 health, 22 xp and 2 to 5 coins. Quick and frail: it keeps about 6 blocks away.
+
+| Attack | When | Wind-up | Damage |
+|---|---|---|---|
+| Blast | 3.5 to 12 blocks away: a ball of sand thrown where you are heading | 1.2 s | 12, and slow for 2 s |
+| Dive | nothing can hit it in the ground; a heap of sand follows you for up to 3.5 s, stops, shakes and bursts | 0.9 s of shaking | 18 |
+| Spin | up close, all round it | 1 s | 8 + 8 |
+
+- After bursting out it is spent for about 2 seconds: the time to hit it.
+- One time in three it dives away from a swing it sees coming.
+
+What both enemies share (noticing players, roaming, taking hits, staggering) is in
+`src/enemies/mob.tc`.
+
 **Each enemy, when we get to it:**
 
 1. Model: agree on the look, then build and texture it.
@@ -121,7 +138,7 @@ what it does:
 
 ## Testing commands
 
-- `@mummy [how many]`: raise mummies 7 blocks in front of you; `@mummy clear` removes them
+- `@mummy [how many]`, `@wraith [how many]`: raise some 7 blocks in front of you; `clear` instead of a number removes them
 - `@weapon [kind] [rarity] [level]`: roll a weapon
 - `@upgrade`: open the blacksmith's upgrade menu anywhere (it opens by itself when you walk into the smithy)
 - `@balance`: each weapon's combo damage per second without stats, and one hit on the first dummy

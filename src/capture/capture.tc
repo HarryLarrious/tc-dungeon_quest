@@ -135,7 +135,9 @@ playerevent command {
     } else if (event.commandEquals("upgrade")) {
         openUpgradeMenu();
     } else if (event.commandEquals("mummy", checkMode="Check beginning")) {
-        mummyCommand();
+        mobCommand("mummy");
+    } else if (event.commandEquals("wraith", checkMode="Check beginning")) {
+        mobCommand("wraith");
     } else if (event.commandEquals("dummy")) {
         dummyCommand();
     } else if (event.commandEquals("coins", checkMode="Check beginning")) {

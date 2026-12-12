@@ -1,0 +1,647 @@
+// What every enemy that fights does the same way: it is a set of displays at
+// its feet that turn with it and that clips move; it notices players, hunts
+// them, roams, takes hits, is staggered and dies. Its own file
+// (src/enemies/mummy.tc, src/enemies/wraith.tc) says how it attacks.
+//
+// Clips come from tools/mob_clips.py (the format is described there). Every
+// kind has at least: idle, walk, run, rise, alert, stagger, death.
+//
+//   @mummy, @wraith [how many]   raise some in front of you ("clear": remove them)
+
+declare global "mobYaw %var(id)": num;
+declare global "mobXp %var(id)": num;
+declare global "mobWalk %var(id)": num;        // blocks every 2 ticks
+declare global "mobRun %var(id)": num;
+declare global "mobGap %var(id)": num;         // how far from its target it circles
+declare global "mobHome %var(id)": loc;
+declare global "mobSide %var(id)": num;        // 1 or -1: which way round it goes
+declare global "mobAct %var(id)": str;         // clip of what it is doing, "" when free
+declare global "mobClip %var(id)": str;        // clip it shows
+declare global "mobFrame %var(id)": num;       // next frame of it
+declare global "mobDue %var(id)": num;         // brainTick that frame is due
+declare global "mobLocked %var(id)": num;      // 1: can't turn any more
+declare global "mobTarget %var(id)": str;      // player it is after, "" for none
+declare global "mobSeenAt %var(id)": loc;      // where it last saw them
+declare global "mobSeen %var(id)": num;        // and when
+declare global "mobWant %var(id)": str;        // idle, roam, chase, circle
+declare global "mobGoal %var(id)": loc;        // where it roams to
+declare global "mobUntil %var(id)": num;       // when it thinks of something new to do
+declare global "mobReady %var(id)": num;       // may attack again
+declare global "mobLashed %var(id)": num;      // may use its long-range attack again
+declare global "mobDodged %var(id)": num;      // may hop back again
+declare global "mobLast %var(id)": str;        // its last attack
+declare global "mobPoise %var(id)": num;       // damage taken lately
+declare global "mobHitAt %var(id)": num;       // when it was last hit
+declare global "mobFirm %var(id)": num;        // can't be staggered before this
+declare global "mobFoes %var(id)": list[str];  // everyone who hit it
+
+/** Raise an enemy of `kind` out of the ground at `spot`, facing that way. Its
+    displays are dq:<kind>_<part> for each of `names`, the second being its head
+    (dq:<kind>_head_glow while it winds up an attack). */
+function spawnMob(kind: str, name: str, spot: loc, hp: num, names: list[str]): num {
+    line at: loc = spot;
+    line yaw = at.yaw;
+    at.pitch = 0;
+    line id = addEnemy(kind, name, at, hp, 0.4, 2);
+    // its displays are a little above its feet (LIFT in tools/mob_clips.py): a
+    // display takes its light from where it is, and the floor is dark inside
+    at.y = at.y + 0.2;
+    line parts: list[str] = [];
+    repeat (line i to names.len()) {
+        game.spawnItemDisplay(at, item("bone").setModel("dq:" + kind + "_" + (names[i] as str)));
+        lastEntity.setDisplayScale(vec(2, 2, 2));
+        if (i == 1) {
+            lastEntity.setDisplayShadow(0.5, 50);
+        }
+        lastEntity.setDisplayTeleportDuration(3);
+        lastEntity.setDisplayTranslation(0, -3, 0);         // in the ground until its first frame
+        parts.append(lastEntity.uuid);
+    }
+    global "enemyParts %var(id)" = parts;
+    select entitiesByUUID(parts);
+    selectedEntity.setRotation(0, yaw);
+    select reset;
+    // its bar goes where it goes: it stands at its feet too, drawn higher up
+    select entitiesByUUID(global "enemyBar %var(id)");
+    selectedEntity.teleport(at);
+    selectedEntity.setDisplayBillboard(type="Vertical");
+    selectedEntity.setDisplayTranslation(0, 2.15, 0);
+    selectedEntity.setDisplayTeleportDuration(3);
+    select reset;
+    at.y = at.y - 0.2;
+    line now = global "brainTick";
+    global "mobYaw %var(id)" = yaw;
+    global "mobHome %var(id)" = at;
+    global "mobGoal %var(id)" = at;
+    global "mobSeenAt %var(id)" = at;
+    global "mobSide %var(id)" = num.random(0, 1) * 2 - 1;
+    global "mobTarget %var(id)" = "";
+    global "mobWant %var(id)" = "idle";
+    global "mobLast %var(id)" = "";
+    global "mobFoes %var(id)" = [];
+    mobDo(id, "rise");
+    global "mobDue %var(id)" = now + 4;        // (the client needs the displays first)
+    return id;
+}
+
+/** Start doing `clip` (an action: it plays once, then it is free). */
+function mobDo(id: num, clip: str) {
+    global "mobAct %var(id)" = clip;
+    global "mobLocked %var(id)" = 0;
+    mobShow(id, clip);
+}
+
+/** Show `clip` from its start. */
+function mobShow(id: num, clip: str) {
+    if (global "mobClip %var(id)" == "lash") {
+        mummyStrip(id, 0, 1);                  // the wrap is only there in a lash
+    }
+    global "mobClip %var(id)" = clip;
+    global "mobFrame %var(id)" = 1;
+    global "mobDue %var(id)" = global "brainTick";
+}
+
+/** Take every enemy of one kind away ("" for all that fight). */
+function clearMobs(kind: str) {
+    for (line e of enemyList()) {
+        if (global "enemyKind %var(e)" == kind || (kind == "" && global "enemyKind %var(e)" != "dummy")) {
+            removeEnemy(e as num);
+        }
+    }
+}
+
+// ------------------------------------------------------------------- clips
+
+/** Frame `n` of a clip of `kind`, ready to show: a list of [part, translation, axis,
+    angle], [0, name] for an event, [-1, blocks] for a step forward and
+    [-2, blocks] for the wrap's length. Worked out once and kept. Frame 0 is
+    [ticks per frame, loops, frames]. */
+function mobFrameData(kind: str, clip: str, n: num): list {
+    if (var.isType(global "mobF %var(kind) %var(clip) %var(n)", type="List")) {
+        return global "mobF %var(kind) %var(clip) %var(n)" as list;
+    }
+    line all: list[str] = mobClipOf(kind, clip);
+    line out: list = [];
+    if (n == 0) {
+        line meta: list = (all[1] as str).split(",");
+        out.append(num.parse(meta[1] as str));
+        out.append(num.parse(meta[2] as str));
+        out.append(all.len() - 1);
+    } else {
+        for (line part of (all[n + 1] as str).split(";")) {
+            line v: list = (part as str).split(",");
+            line what: str = v[1] as str;
+            line one: list = [];
+            if (what == "e") {
+                one.append(0);
+                one.append(v[2] as str);
+            } else if (what == "m") {
+                one.append(-1);
+                one.append(num.parse(v[2] as str));
+            } else if (what == "s") {
+                one.append(-2);
+                one.append(num.parse(v[2] as str));
+            } else {
+                one.append(num.parse(what));
+                one.append(vec(num.parse(v[2] as str), num.parse(v[3] as str), num.parse(v[4] as str)));
+                one.append(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)));
+                one.append(num.parse(v[8] as str));
+            }
+            out.append(one);
+        }
+    }
+    global "mobF %var(kind) %var(clip) %var(n)" = out;
+    return out;
+}
+
+/** Show the clip's next frame once it is due. Returns how far it steps
+    forward in it. */
+function mobAnimate(id: num): num {
+    line now = global "brainTick";
+    if (now < global "mobDue %var(id)") {
+        return 0;
+    }
+    line clip: str = global "mobClip %var(id)";
+    line n = global "mobFrame %var(id)";
+    line kind: str = global "enemyKind %var(id)";
+    line meta = mobFrameData(kind, clip, 0);
+    line ticks = meta[1] as num;
+    if (n > meta[3] as num) {
+        if (meta[2] as num == 1) {
+            n = 1;
+        } else {
+            line ended: str = global "mobAct %var(id)";
+            global "mobAct %var(id)" = "";
+            mobDone(id, ended);
+            return 0;
+        }
+    } else if (n == 1 && clip != "rise") {
+        ticks = 4;                             // glide in from whatever it was doing
+    }
+    global "mobFrame %var(id)" = n + 1;
+    global "mobDue %var(id)" = now + ticks;
+    line forward = 0;
+    line events: list[str] = [];
+    line parts: list[str] = global "enemyParts %var(id)";
+    for (line p of mobFrameData(kind, clip, n)) {
+        line v: list = p as list;
+        line k = v[1] as num;
+        if (k > 0) {
+            select entitiesByUUID(parts[k] as str);
+            selectedEntity.setDisplayInterpolation(ticks, 0);
+            selectedEntity.setDisplayTranslation(v[2] as vec);
+            if (v[4] as num < 1) {
+                selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);     // a tiny angle would come out as NaN
+            } else {
+                selectedEntity.setDisplayRotationFromAxisAngle(v[3] as vec, v[4] as num);
+            }
+            select reset;
+        } else if (k == 0) {
+            events.append(v[2] as str);
+        } else if (k == -1) {
+            forward = v[2] as num;
+        } else {
+            mummyStrip(id, v[2] as num, ticks);
+        }
+    }
+    for (line e of events) {
+        mobEvent(id, e as str);
+    }
+    return forward;
+}
+
+// --------------------------------------------------------- one kind or another
+
+/** Clip `name` of `kind`. */
+function mobClipOf(kind: str, name: str): list[str] {
+    if (kind == "wraith") {
+        return wraithClip(name);
+    }
+    return mummyClip(name);
+}
+
+/** It has finished doing `what`. */
+function mobDone(id: num, what: str) {
+    line now = global "brainTick";
+    global "mobUntil %var(id)" = 0;
+    if (what == "death") {
+        removeEnemy(id);
+    } else if (what == "stagger") {
+        global "mobReady %var(id)" = now + 10;
+    } else if (global "enemyKind %var(id)" == "wraith") {
+        wraithDone(id, what);
+    } else {
+        mummyDone(id, what);
+    }
+}
+
+/** It sees its target at `them`: what now? */
+function mobFight(id: num, uuid: str, them: loc) {
+    if (global "enemyKind %var(id)" == "wraith") {
+        wraithFight(id, uuid, them);
+    } else {
+        mummyFight(id, uuid, them);
+    }
+}
+
+/** It has attacked: `pause` ticks before the next time (hardly any once it is
+    below a third of its health). */
+function mobPause(id: num, what: str, pause: num) {
+    line long = pause;
+    if (global "enemyHp %var(id)" < global "enemyMax %var(id)" / 3) {
+        long = num.round(pause * 0.35);
+    }
+    global "mobReady %var(id)" = global "brainTick" + long;
+    global "mobLast %var(id)" = what;
+    global "mobSide %var(id)" = num.random(0, 1) * 2 - 1;
+}
+
+/** How many others are attacking player `uuid` right now. */
+function mobRivals(id: num, uuid: str): num {
+    line attacks: list[str] = ["claw", "slam", "lash", "spin", "dive", "under", "erupt"];
+    line others = 0;
+    for (line o of enemyList()) {
+        if (o as num != id && global "enemyKind %var(o)" != "dummy" && global "mobTarget %var(o)" == uuid) {
+            if (attacks.find(global "mobAct %var(o)" as str) > 0) {
+                others += 1;
+            }
+        }
+    }
+    return others;
+}
+
+/** Something in a clip that is heard, seen or felt: what they all share here,
+    the rest with the enemy's own. */
+function mobEvent(id: num, what: str) {
+    line at: loc = global "enemyAt %var(id)";
+    line kind: str = global "enemyKind %var(id)";
+    if (what == "lock") {
+        global "mobLocked %var(id)" = 1;
+    } else if (what == "unlock") {
+        global "mobLocked %var(id)" = 0;
+    } else if (what == "eyes_on" || what == "eyes_off") {
+        line head: str = "dq:" + kind + "_head";
+        if (what == "eyes_on") {
+            head = head + "_glow";
+            mobEvent(id, "hiss");
+        }
+        line parts: list[str] = global "enemyParts %var(id)";
+        select entitiesByUUID(parts[2] as str);
+        selectedEntity.setItemDisplayItem(item("bone").setModel(head));
+        select reset;
+    } else if (what == "burst") {
+        allPlayers.playSound(snd("Sand Break", 0.6, 1), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Block", material="sand", amount=40, spreadHoriz=0.4, spreadVert=0.15), at + vec(0, 0.2, 0));
+    } else if (what == "puff") {
+        allPlayers.displayParticleEffect(par("Falling Dust", material="sand", amount=24, spreadHoriz=0.35, spreadVert=0.5), at + vec(0, 1.2, 0));
+    } else if (what == "thud" || what == "dust") {
+        line yaw = global "mobYaw %var(id)";
+        line front: loc = at + vec(-0.5 * num.sin(yaw), 0.3, 0.5 * num.cos(yaw));
+        allPlayers.playSound(snd("Sand Fall", 0.6, 1), at, source="Hostile Creatures");
+        allPlayers.displayParticleEffect(par("Block", material="sand", amount=30, spreadHoriz=0.6, spreadVert=0.15), front);
+        allPlayers.displayParticleEffect(par("Dust Plume", amount=10, spreadHoriz=0.5, spreadVert=0.1), front);
+    } else if (kind == "wraith") {
+        wraithEvent(id, what);
+    } else {
+        mummyEvent(id, what);
+    }
+}
+
+/** Body of @<kind> [how many | clear]: raise some in front of the player. */
+function mobCommand(kind: str) {
+    line args: list = event.commandArguments;
+    line what: str = "";
+    if (args.len() > 0) {
+        what = args[args.len()] as str;
+    }
+    if (what == "clear") {
+        clearMobs(kind);
+        return;
+    }
+    line count = 1;
+    if (what != "" && what != kind) {
+        count = num.clamp(num.parse(what), 1, 6);
+    }
+    line me: loc = default.location;
+    repeat (line i to count) {
+        line yaw = me.yaw + (i - (count + 1) / 2) * 22;
+        line x = me.x - num.sin(yaw) * 7;
+        line z = me.z + num.cos(yaw) * 7;
+        line y = floorAt(x, me.y, z);
+        if (y > -999) {
+            line spot: loc = loc(x, y, z, 0, wrap180(yaw + 180));
+            if (kind == "wraith") {
+                spawnWraith(spot);
+            } else {
+                spawnMummy(spot);
+            }
+        } else {
+            default.sendMessage(s"<red>no room there</red>");
+        }
+    }
+}
+
+// ------------------------------------------------------------------ fighting
+
+/** Hurt every player within `reach` and `arc` degrees either side of its
+    front, with nothing between. */
+function mobHit(id: num, reach: num, arc: num, amount: num, push: num) {
+    line at: loc = global "enemyAt %var(id)";
+    line yaw = global "mobYaw %var(id)";
+    select allPlayers;
+    line players: list[str] = game.selectionTargetUUIDs;
+    select reset;
+    for (line uuid of players) {
+        line them: loc = global "playerAt %var(uuid)";
+        line dx = them.x - at.x;
+        line dz = them.z - at.z;
+        line far = num.root(dx * dx + dz * dz);
+        line off = num.abs(wrap180(num.atan2(-dx, dz) - yaw));
+        if (far <= reach && num.abs(them.y - at.y) < 1.8 && (off <= arc || far < 0.5)) {
+            if (clearBetween(at + vec(0, 1.4, 0), them + vec(0, 1.2, 0)) == 1) {
+                select playersByName(uuid as str);
+                start hurtPlayer(amount, at, push, targetMode="For each in selection");
+                select reset;
+            }
+        }
+    }
+}
+
+/** It was hit for `amount` by the player this runs for, (dx, dz) away. */
+function mobHurt(id: num, amount: num, dx: num, dz: num) {
+    line act: str = global "mobAct %var(id)";
+    if (act == "death") {
+        return;
+    }
+    line now = global "brainTick";
+    line at: loc = global "enemyAt %var(id)";
+    line foes: list[str] = global "mobFoes %var(id)";
+    if (foes.find(default.uuid) == 0) {
+        foes.append(default.uuid);
+        global "mobFoes %var(id)" = foes;
+    }
+    mobEvent(id, "ouch");
+    allPlayers.displayParticleEffect(par("Block", material="sand", amount=14, spreadHoriz=0.25, spreadVert=0.35), at + vec(0, 1.3, 0));
+    drawEnemyBar(id, "");
+    if (global "enemyHp %var(id)" <= 0) {
+        mobDo(id, "death");
+        line coins = num.random(2, 5);
+        select playersByName(foes);
+        start enemyReward(global "mobXp %var(id)", coins, targetMode="For each in selection");
+        select reset;
+        return;
+    }
+    if (global "mobTarget %var(id)" == "") {
+        global "mobTarget %var(id)" = default.uuid;      // (too busy being hit to rasp about it)
+    }
+    global "mobSeenAt %var(id)" = default.location;
+    global "mobSeen %var(id)" = now;
+    if (act == "rise") {
+        return;
+    }
+    if (now - global "mobHitAt %var(id)" > 50) {
+        global "mobPoise %var(id)" = 0;
+    }
+    global "mobHitAt %var(id)" = now;
+    global "mobPoise %var(id)" += amount;
+    line far = num.max(0.3, num.root(dx * dx + dz * dz));
+    if (global "mobPoise %var(id)" >= global "enemyMax %var(id)" * 0.35 && now >= global "mobFirm %var(id)") {
+        global "mobPoise %var(id)" = 0;
+        global "mobFirm %var(id)" = now + 110;
+        global "mobYaw %var(id)" = num.atan2(dx, -1 * dz);       // it reels away from them
+        mobDo(id, "stagger");
+    } else if (act == "") {
+        enemyShove(id, dx / far * 0.15, dz / far * 0.15);
+    }
+}
+
+// --------------------------------------------------------------- behaviour
+
+/** Two ticks of its life. */
+function mobStep(id: num, players: list[str]) {
+    line now = global "brainTick";
+    line before: loc = global "enemyAt %var(id)";
+    line yaw = global "mobYaw %var(id)";
+    line act: str = global "mobAct %var(id)";
+
+    if (act == "" && (now / 2 + id) % 3 == 0) {
+        mobThink(id, players);
+        act = global "mobAct %var(id)";
+    }
+    line forward = mobAnimate(id);
+    if (enemyList().find(id) == 0) {
+        return;                                // it crumbled away
+    }
+    line at: loc = global "enemyAt %var(id)";
+    line target: str = global "mobTarget %var(id)";
+    line goal: loc = global "mobSeenAt %var(id)";
+    if (act != "" && target != "" && now - global "mobSeen %var(id)" < 120) {
+        // it doesn't look about while it is busy, but it keeps an eye on them
+        goal = global "playerAt %var(target)" as loc;
+    }
+    line dx = goal.x - at.x;
+    line dz = goal.z - at.z;
+    line far = num.max(0.01, num.root(dx * dx + dz * dz));
+    line facing = num.atan2(-dx, dz);
+
+    if (act != "") {
+        // busy: it only steps as its clip does, and follows its target round
+        // until it commits
+        if (target != "" && global "mobLocked %var(id)" == 0 && act != "death" && act != "stagger" && act != "rise" && act != "under") {
+            yaw = turnTo(yaw, facing, 9);
+        }
+        if (act == "under") {
+            wraithUnder(id, dx, dz, far);      // src/enemies/wraith.tc
+        }
+        if (forward != 0) {
+            line room = 1;
+            if (forward > 0 && target != "" && far < 1) {
+                room = 0;                      // not through them
+            }
+            if (room == 1) {
+                enemyShove(id, -1 * num.sin(yaw) * forward, num.cos(yaw) * forward);
+            }
+        }
+    } else {
+        line want: str = global "mobWant %var(id)";
+        line clip: str = "idle";
+        if (want == "chase" && far > 1.3) {
+            clip = "run";
+            line took = enemyWalk(id, dx, dz, global "mobRun %var(id)");
+            if (took == 999) {
+                clip = "idle";
+            } else {
+                yaw = turnTo(yaw, took, 18);
+            }
+        } else if (want == "circle") {
+            // round the target at the distance it likes, facing it
+            clip = "walk";
+            line side = global "mobSide %var(id)";
+            line pull = num.clamp((far - global "mobGap %var(id)") * 0.8, -1, 1);
+            line took = enemyWalk(id, dx / far * pull - dz / far * side, dz / far * pull + dx / far * side, global "mobWalk %var(id)");
+            if (took == 999) {
+                global "mobSide %var(id)" = -1 * side;
+                clip = "idle";
+            }
+            yaw = turnTo(yaw, facing, 12);
+        } else if (want == "roam") {
+            line there: loc = global "mobGoal %var(id)";
+            line rx = there.x - at.x;
+            line rz = there.z - at.z;
+            if (num.root(rx * rx + rz * rz) > 0.5) {
+                clip = "walk";
+                line took = enemyWalk(id, rx, rz, global "mobWalk %var(id)");
+                if (took == 999) {
+                    global "mobWant %var(id)" = "idle";
+                } else {
+                    yaw = turnTo(yaw, took, 8);
+                }
+            } else {
+                global "mobWant %var(id)" = "idle";
+            }
+        } else if (target != "") {
+            yaw = turnTo(yaw, facing, 12);
+        }
+        if (clip != global "mobClip %var(id)") {
+            mobShow(id, clip);
+        }
+    }
+
+    // not into each other
+    if (act != "rise" && act != "death") {
+        for (line o of enemyList()) {
+            if (o as num != id && global "enemyKind %var(o)" != "dummy") {
+                line other: loc = global "enemyAt %var(o)" as loc;
+                line me: loc = global "enemyAt %var(id)";
+                line ox = me.x - other.x;
+                line oz = me.z - other.z;
+                line gap = num.root(ox * ox + oz * oz);
+                if (gap < 1.1 && gap > 0.05) {
+                    enemyShove(id, ox / gap * 0.08, oz / gap * 0.08);
+                }
+            }
+        }
+    }
+
+    line after: loc = global "enemyAt %var(id)";
+    if (after != before || num.abs(wrap180(yaw - global "mobYaw %var(id)")) > 0.2) {
+        global "mobYaw %var(id)" = yaw;
+        after.yaw = yaw;
+        after.pitch = 0;
+        after.y = after.y + 0.2;
+        line parts: list[str] = global "enemyParts %var(id)";
+        select entitiesByUUID(parts);
+        selectedEntity.teleport(after);
+        select reset;
+        select entitiesByUUID(global "enemyBar %var(id)");
+        selectedEntity.teleport(after);
+        select reset;
+    }
+}
+
+/** Can it notice the player at `them`: near and moving or swinging, or in
+    front of it in plain sight? */
+function mobSenses(id: num, uuid: str, them: loc): num {
+    line at: loc = global "enemyAt %var(id)";
+    line dx = them.x - at.x;
+    line dz = them.z - at.z;
+    line far = num.root(dx * dx + dz * dz);
+    if (far > 18 || num.abs(them.y - at.y) > 5 || global "playerSafe %var(uuid)" > global "brainTick" + 20) {
+        return 0;
+    }
+    if (far < 3.5 || (far < 9 && global "brainTick" - global "playerSwung %var(uuid)" < 10)) {
+        return 1;                              // heard
+    }
+    line half = 65;
+    if (global "mobTarget %var(id)" != "") {
+        half = 180;                            // it is already looking for them
+    }
+    if (num.abs(wrap180(num.atan2(-dx, dz) - global "mobYaw %var(id)")) > half) {
+        return 0;
+    }
+    return clearBetween(at + vec(0, 1.8, 0), them + vec(0, 1.5, 0));
+}
+
+/** Look about, then decide what to do next. */
+function mobThink(id: num, players: list[str]) {
+    line now = global "brainTick";
+    line at: loc = global "enemyAt %var(id)";
+    line target: str = global "mobTarget %var(id)";
+
+    // the nearest player it notices; the one it is after counts as nearer
+    line best: str = "";
+    line bestFar = 99;
+    line bestAt: loc = at;
+    for (line p of players) {
+        line uuid: str = p as str;
+        if (var.isType(global "playerAt %var(uuid)", type="Location")) {
+            line them: loc = global "playerAt %var(uuid)";
+            if (mobSenses(id, uuid, them) == 1) {
+                line px = them.x - at.x;
+                line pz = them.z - at.z;
+                line pfar = num.root(px * px + pz * pz);
+                if (uuid == target) {
+                    pfar -= 2.5;
+                }
+                if (pfar < bestFar) {
+                    best = uuid;
+                    bestFar = pfar;
+                    bestAt = them;
+                }
+            }
+        }
+    }
+    if (best != "") {
+        global "mobTarget %var(id)" = best;
+        global "mobSeenAt %var(id)" = bestAt;
+        global "mobSeen %var(id)" = now;
+        if (target == "") {
+            mobDo(id, "alert");
+            // its rasp wakes the others near it: they go and look
+            for (line o of enemyList()) {
+                if (o as num != id && global "enemyKind %var(o)" != "dummy" && global "mobTarget %var(o)" == "") {
+                    line friend: loc = global "enemyAt %var(o)" as loc;
+                    if (num.abs(friend.x - at.x) < 10 && num.abs(friend.z - at.z) < 10) {
+                        global "mobTarget %var(o)" = best;
+                        global "mobSeenAt %var(o)" = bestAt;
+                        global "mobSeen %var(o)" = now;
+                        global "mobReady %var(o)" = now + num.random(10, 40);
+                    }
+                }
+            }
+            return;
+        }
+        mobFight(id, best, bestAt);
+        return;
+    }
+
+    if (target != "") {
+        // out of sight: go to where they were, look about, give up
+        line seenAt: loc = global "mobSeenAt %var(id)";
+        line sx = seenAt.x - at.x;
+        line sz = seenAt.z - at.z;
+        if (now - global "mobSeen %var(id)" < 140 && num.root(sx * sx + sz * sz) > 1.5) {
+            global "mobWant %var(id)" = "chase";
+        } else {
+            global "mobWant %var(id)" = "idle";
+            if (now - global "mobSeen %var(id)" > 180) {
+                global "mobTarget %var(id)" = "";
+            }
+        }
+        return;
+    }
+
+    // nobody: shamble about near home, with long pauses
+    if (now >= global "mobUntil %var(id)") {
+        global "mobUntil %var(id)" = now + num.random(60, 180);
+        if (num.random(1, 3) > 1) {
+            line home: loc = global "mobHome %var(id)";
+            home.x = home.x + num.randomd(-4, 4);
+            home.z = home.z + num.randomd(-4, 4);
+            global "mobGoal %var(id)" = home;
+            global "mobWant %var(id)" = "roam";
+        } else {
+            global "mobWant %var(id)" = "idle";
+        }
+    }
+}
