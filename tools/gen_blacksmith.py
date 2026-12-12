@@ -127,7 +127,7 @@ def mix(a, b, t):
 
 
 # the hammer on his belt: head up at the right hip, handle hanging down behind the fist
-BELT_AT, BELT = np.array([.36, -.12, .03]), aim((-.05, 1, .12), (0, -.12, 1))
+BELT_AT, BELT = np.array([.36, -.12, .03]), aim((-.05, 1, .12), (0, .12, -1))
 WORST = {}
 
 
@@ -294,7 +294,7 @@ def build():
 
     # anvil: the blade lies along it, tip away from his left hand; the hammer comes down near the tip
     lay = dict(lean=13, push=.03, lh=(-.47, 1.04, .82), work=aim((.95, 0, .42), (-.42, 0, .95)), look=(8, 30))
-    up = carry(**lay)(rh=(.48, 1.97, .5), ham=aim((-.1, 1, -.25), (0, .25, 1)), twist=11, side=3, look=(8, 27))
+    up = carry(**lay)(rh=(.48, 1.97, .5), ham=aim((-.1, 1, -.25), (0, -.25, -1)), twist=11, side=3, look=(8, 27))
     hit = carry(**lay)(lean=17, rh=(.22, 1.3, .77), ham=aim((-.12, -.04, 1), (0, 1, .04)), twist=-5, sink=.025, look=(9, 33))
     rest = hit(lean=14, rh=(.27, 1.47, .74), ham=aim((-.1, .25, 1), (0, 1, -.25)), twist=0, sink=0)
     AT = (142.47, 1.1, 175.48)
