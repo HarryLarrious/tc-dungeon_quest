@@ -7,18 +7,21 @@
   greatsword_walk         the same guard carried on the move, also built from
                           the idle's first keyframe, with a bounce on each step
                           (arms only: the legs keep walking)
-  greatsword_run          the blade over the right shoulder, the left arm free
+  greatsword_run          a tail guard, both hands at the right hip and the
+                          blade trailing low: the arms as posed by hand in this
+                          clip's first keyframe, on the sprint's legs and lean
+                          with the shoulders held steadier
 
 Its swings are laid out by hand in the animation editor, starting from the
-first frame of greatsword_idle. The run's poses and the solver are those of the
-sword's swings: see SWINGS in tools/gen_sword_swings.py for the rows.
+first frame of greatsword_idle.
 
     python3 tools/gen_greatsword_anims.py [name...] [--out folder]
 
 Run tools/gen_animations.py afterwards. It overwrites edits made to these
-clips in the animation editor (but the idle's first keyframe): name the ones
-to write. After posing a new guard at tick 0, run it for greatsword_idle
-and greatsword_walk.
+clips in the animation editor (but the first keyframes of the idle and the
+run): name the ones to write. After posing a new guard at tick 0 of the idle,
+run it for greatsword_idle and greatsword_walk; after one in the run, for
+greatsword_run.
 """
 import json
 import math
@@ -32,21 +35,7 @@ import gen_animations as ga
 import gen_sword_swings as gsw
 
 ARMS = ["rightArm", "leftArm", "sword"]
-STILL = {"hips": {0: (0, 0), 1: (0, 0)}, "torso": {0: (0, 0, 0), 1: (0, 0, 0)}, "head": {0: (0, 0), 1: (0, 0)},
-         "right": {0: (.125, 0, 0, 0), 1: (.125, 0, 0, 0)}, "left": {0: (-.125, 0, 0, 0), 1: (-.125, 0, 0, 0)}}
-
-CLIPS = {
-    "greatsword_run": {
-        "length": 12, "loop": True, "parts": ARMS, **STILL,
-        "fist": {0: (.40, 1.21, -.54), 3: (.40, 1.26, -.56), 6: (.40, 1.21, -.54), 9: (.40, 1.26, -.56), 12: (.40, 1.21, -.54)},
-        "blade": {0: (.10, .66, .74), 3: (.10, .58, .81), 6: (.10, .66, .74), 9: (.10, .58, .81), 12: (.10, .66, .74)},
-        "edge": {0: (0, -.74, .66), 12: (0, -.74, .66)},
-        "off": {0: (-.50, .97, .32), 3: (-.45, .88, -.10), 6: (-.38, 1.10, -.50), 9: (-.45, .88, -.10), 12: (-.50, .97, .32)},
-    },
-}
-
-
-IDLE_LENGTH, WALK_LENGTH = 48, 16          # the walk: one cycle of animations/walk.json
+IDLE_LENGTH, WALK_LENGTH, RUN_LENGTH = 48, 16, 12    # the walk: one cycle of animations/walk.json
 IDLE_PARTS = ["torso", "rightLeg", "leftLeg"] + ARMS
 
 
@@ -110,22 +99,48 @@ def march(first):
     return k.tracks
 
 
-FROM_GUARD = {"greatsword_idle": (breathe, IDLE_LENGTH, IDLE_PARTS), "greatsword_walk": (march, WALK_LENGTH, ARMS)}
+def charge(first):
+    """Tracks of the run. Legs, lean and bounce are one cycle of
+    animations/sprint.json; the shoulders turn much less than its 17 degrees
+    (the blade's tip is two blocks out) and stay a little closed, towards the
+    weapon, which dips as each foot lands."""
+    sprint = json.loads((gsw.gsa.ANIMS / "sprint.json").read_text())
+    k = Keys({p: first[p] for p in ARMS})
+    for p in ("torso", "rightLeg", "leftLeg"):
+        k.last[p] = np.array(sprint["tracks"][p][0]["rot"], float)
+    for t in range(RUN_LENGTH + 1):
+        u = t % RUN_LENGTH / RUN_LENGTH
+        was = {p: ga.sample(sprint["tracks"][p], u * sprint["length"]) for p in ("torso", "rightLeg", "leftLeg")}
+        (lean, turn, tilt), hips = was["torso"]
+        old, body = gsw.euler([lean, turn, tilt]), gsw.euler([lean - 2, .3 * turn - 7, tilt])
+        k.key("torso", t, body, REST["torso"] + hips)
+        for leg in ("rightLeg", "leftLeg"):      # where the sprint has them
+            k.key(leg, t, body.inv() * old * gsw.euler(was[leg][0]), body.inv().apply(old.apply(REST[leg] + was[leg][1])))
+        a = 2 * math.pi * u
+        dip, side = (1 - math.cos(2 * a)) / 2, math.sin(a)
+        k.carry(t, [4.0 * dip, 2.0 * side, 1.5 * side], [0, -.03 * dip, 0])
+    return k.tracks
+
+
+# name: (tracks from the guard, length, parts, the clip whose first keyframe is the guard)
+FROM_GUARD = {"greatsword_idle": (breathe, IDLE_LENGTH, IDLE_PARTS, "greatsword_idle"),
+              "greatsword_walk": (march, WALK_LENGTH, ARMS, "greatsword_idle"),
+              "greatsword_run": (charge, RUN_LENGTH, IDLE_PARTS, "greatsword_run")}
 
 
 def write_from_guard(name, folder):
-    make, length, parts = FROM_GUARD[name]
-    posed = json.loads((gsw.gsa.ANIMS / "greatsword_idle.json").read_text())
+    make, length, parts, guard = FROM_GUARD[name]
+    posed = json.loads((gsw.gsa.ANIMS / f"{guard}.json").read_text())
     first = {p: ga.sample(posed["tracks"].get(p, []), 0) for p in IDLE_PARTS}
     tracks = make(first)
-    for p in parts:          # exactly as posed, where the loop starts and ends
+    for p in parts if make is breathe else ARMS:      # exactly as posed, where the loop starts and ends
         for t in (0, length):
             tracks[p][t].update(rot=list(first[p][0]), pos=list(first[p][1]))
     anim = {"name": name, "weapon": "greatsword", "length": length, "loop": True, "step": 2,
             "parts": parts, "tracks": tracks}
     anim["baked"] = ga.bake(anim)
     (folder / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
-    print(f"{name} | built from the idle's first keyframe")
+    print(f"{name} | built from the first keyframe of {guard}")
 
 
 def main():
@@ -134,19 +149,8 @@ def main():
         i = args.index("--out")
         folder = pathlib.Path(args[i + 1])
         del args[i:i + 2]
-    for name in args or [*FROM_GUARD, *CLIPS]:
-        if name in FROM_GUARD:
-            write_from_guard(name, folder)
-            continue
-        clip = CLIPS[name]
-        tracks, worst = gsw.solve(clip)
-        parts = clip["parts"]
-        anim = {"name": name, "weapon": "greatsword", "length": clip["length"], "loop": True, "step": 2,
-                "parts": parts, "tracks": {p: tracks[p] if p in parts else [] for p in tracks}}
-        anim["baked"] = ga.bake(anim)
-        (folder / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
-        print(name, "| most an arm or leg slides (blocks), wrist bends (deg):",
-              ", ".join(f"{k} {v:.2f}" for k, v in worst.items()))
+    for name in args or FROM_GUARD:
+        write_from_guard(name, folder)
 
 
 if __name__ == "__main__":
