@@ -14,8 +14,12 @@
 //
 // A swing slot can name several clips, comma-separated: a combo. Each
 // swing plays the next one, and a pause of more than COMBO_RESET ticks
-// starts again from the first. A swing asked for late in another one (in
-// its recovery) chains straight into the next.
+// starts again from the first.
+//
+// Two markers in each swing, set in the editor, make a combo flow: a swing
+// asked for during another one waits for that one's "out" marker, then the
+// rig glides over comboGlide ticks to the next one's "in" marker and plays
+// on from there, skipping the way back to the guard and out of it again.
 //
 // Missing slots fall back: run -> walk -> idle, swing_run / swing_walk ->
 // swing_idle; a set with no clip for a slot leaves it to the base.
@@ -88,6 +92,12 @@ function comboReset(): num {
 function comboClip(clips: str, n: num): str {
     line all: list = clips.split(",");
     return all[n % all.len() + 1] as str;
+}
+
+/** Ticks from one swing's "out" marker to the next one's "in" marker (the
+    editor's combo preview uses the same number). */
+function comboGlide(): num {
+    return 3;
 }
 
 /** Ask the rig to swing what it holds (picked up by rigLoop). */

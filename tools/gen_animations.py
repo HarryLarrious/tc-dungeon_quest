@@ -13,8 +13,8 @@ own frame (face towards -z, right side +x) and (a, angle) is its rotation as
 axis-angle in degrees. That is exactly what the rig's item displays take, so
 the plot only has to set them (src/rig/anim.tc).
 
-Each animation becomes a list of strings: the first is "step,loop", then one
-per frame with only the parts that changed since the previous frame:
+Each animation becomes a list of strings: the first is "step,loop,in,out",
+then one per frame with only the parts that changed since the previous frame:
 
     "k,tx,ty,tz,ax,ay,az,angle;k,..."
 
@@ -23,6 +23,11 @@ An animation with a "parts" list (part ids as in the editor: "head",
 parts: the others are left out of its frames. That is what an override clip
 uses (src/rig/overrides.tc): it plays on top of the walk / run / standing
 base, which keeps driving every part the clip leaves out.
+
+in and out are the frames (from 0) of the combo markers, "comboIn" and
+"comboOut" in the file, in ticks: when a swing follows another in a combo it
+starts from its in frame, and the next may take over from its out frame. That
+in frame has every part, since it can be the first one shown.
 
 An animation saved without "baked" frames (written by hand or by a script
 rather than the editor) is baked here, the same way the editor does it.
@@ -192,14 +197,26 @@ def part_text(k, v):
     return ",".join([str(k)] + t + a + [fmt(v[6], 2)])
 
 
+def combo_frames(anim, step, count):
+    """Frame numbers of the combo markers of a clip of `count` frames.
+    Without them: from the start, until 3 frames before the last one."""
+    out = anim.get("comboOut")
+    out = count - 4 if out is None else int(out / step + 0.5)
+    out = max(1, min(count - 2, out))
+    return max(0, min(out - 1, int((anim.get("comboIn") or 0) / step + 0.5))), out
+
+
 def frames_of(anim):
     baked = anim.get("baked") or bake(anim)
     ids = PART_IDS + ["sword"]
     only = {ids.index(p) for p in anim["parts"]} if anim.get("parts") else set(range(6))
-    out = [f'{baked["step"]},{1 if anim.get("loop") else 0}']
+    start, end = combo_frames(anim, baked["step"], len(baked["frames"]))
+    out = [f'{baked["step"]},{1 if anim.get("loop") else 0},{start},{end}']
     last = [None] * 7
-    for frame in baked["frames"]:
+    for f, frame in enumerate(baked["frames"]):
         parts = []
+        if f == start:
+            last = [None] * 7
         for k, v in enumerate(frame):
             if k not in only:
                 continue
@@ -211,6 +228,86 @@ def frames_of(anim):
                 last[k] = txt
         out.append(";".join(parts))
     return out
+
+
+GLIDE = 3         # ticks from one swing's out frame to the next one's in frame
+                  # (comboGlide in src/rig/overrides.tc, GLIDE in the editor)
+
+
+def q_inv(q):
+    return (-q[0], -q[1], -q[2], q[3])
+
+
+def q_of(v):
+    """Rotation of a baked part [x, y, z, axis, angle]."""
+    half, n = math.radians(v[6]) / 2, math.sqrt(sum(c * c for c in v[3:6])) or 1
+    return tuple(c / n * math.sin(half) for c in v[3:6]) + (math.cos(half),)
+
+
+def slerp(a, b, w):
+    d = sum(x * y for x, y in zip(a, b))
+    if d < 0:
+        b, d = tuple(-c for c in b), -d
+    if d > 0.9999:
+        q = tuple(x + (y - x) * w for x, y in zip(a, b))
+    else:
+        o = math.acos(d)
+        q = tuple((x * math.sin((1 - w) * o) + y * math.sin(w * o)) / math.sin(o) for x, y in zip(a, b))
+    n = math.sqrt(sum(c * c for c in q))
+    return tuple(c / n for c in q)
+
+
+def add(a, b, k=1):
+    return tuple(x + k * y for x, y in zip(a, b))
+
+
+def join(a, b, w):
+    """The pose `w` (0 to 1) of the way from baked frame `a` to `b`. Every
+    part turns relative to the one it hangs on, so the limbs stay on the body
+    and the sword in the right hand, and the left hand goes with the grip."""
+    def local(f):
+        tq = q_of(f[1])
+        out = {1: (tq, tuple(f[1][:3]))}
+        for k in (0, 2, 3, 4, 5):
+            out[k] = q_mul(q_inv(tq), q_of(f[k])), q_rot(q_inv(tq), add(f[k][:3], f[1][:3], -1))
+        if len(f) > SWORD:
+            sq = q_of(f[SWORD])
+            fist = add(f[SWORD][:3], q_rot(sq, SWORD_FIST))
+            left = add(f[3][:3], q_rot(q_of(f[3]), SWORD_FIST))
+            out[SWORD] = q_mul(q_inv(q_of(f[2])), sq), q_rot(q_inv(sq), add(left, fist, -1))
+        return out
+    la, lb = local(a), local(b)
+    mix = {k: (slerp(la[k][0], lb[k][0], w), add(la[k][1], add(lb[k][1], la[k][1], -1), w)) for k in la if k in lb}
+    tq, tp = mix[1]
+    world = {1: (tq, tp)}
+    for k in (0, 2, 3, 4, 5):
+        world[k] = q_mul(tq, mix[k][0]), add(tp, q_rot(tq, mix[k][1]))
+    if SWORD in mix:
+        fist = add(world[2][1], q_rot(world[2][0], SWORD_FIST))
+        sq = q_mul(world[2][0], mix[SWORD][0])
+        world[SWORD] = sq, add(fist, q_rot(sq, SWORD_FIST), -1)
+        left = add(fist, q_rot(sq, mix[SWORD][1]))
+        world[3] = world[3][0], add(left, q_rot(world[3][0], SWORD_FIST), -1)
+    frame = []
+    for k in range(len(world)):
+        q, p = world[k]
+        q = q if q[3] >= 0 else tuple(-c for c in q)
+        s = math.sqrt(max(0.0, 1 - q[3] * q[3]))
+        axis = (0, 1, 0) if s < 1e-5 else tuple(c / s for c in q[:3])
+        frame.append([round(c, 5) for c in (*p, *axis, math.degrees(2 * math.acos(min(1.0, q[3]))))])
+    return frame
+
+
+def join_frames(a, b):
+    """Frames between swing `a`'s out marker and swing `b`'s in marker, one a
+    tick, with the parts `b` drives."""
+    fa, fb = a.get("baked") or bake(a), b.get("baked") or bake(b)
+    start = fa["frames"][combo_frames(a, fa["step"], len(fa["frames"]))[1]]
+    end = fb["frames"][combo_frames(b, fb["step"], len(fb["frames"]))[0]]
+    ids = PART_IDS + ["sword"]
+    only = {ids.index(p) for p in b.get("parts") or PART_IDS}
+    return [";".join(part_text(k, v) for k, v in enumerate(join(start, end, t / GLIDE)) if k in only)
+            for t in range(1, GLIDE)]
 
 
 def upper(anim):
@@ -255,6 +352,11 @@ def main():
     for name in dict.fromkeys(sword["combo"]):
         if name + "_upper" not in clips:      # one made by hand wins
             anims.append((name + "_upper", frames_of(upper(clips[name]))))
+    combo, joins = sword["combo"], {}
+    for name, then in zip(combo, combo[1:] + combo[:1]):
+        for tail in ("", "_upper"):
+            a, b = (clips.get(n + tail) or (upper(clips[n]) if tail else clips[n]) for n in (name, then))
+            joins[name + tail, then + tail] = join_frames(a, b)
     anims.sort()
     for name, frames in anims:
         size = len(json.dumps(frames))
@@ -294,6 +396,17 @@ def main():
     for slot, clip in slots.items():
         lines += [f"    if (slot == {json.dumps(slot)}) {{", f"        return {json.dumps(clip)};", "    }"]
     lines += ['    return "";', "}", ""]
+    lines += [
+        "/** Frames, one a tick, from swing `a`'s out marker to swing `b`'s in marker",
+        "    (the two in between a glide of comboGlide ticks), or [] for a pair that",
+        "    isn't in a combo. */",
+        "function comboJoin(a: str, b: str): list[str] {",
+    ]
+    for (a, b), frames in joins.items():
+        lines += [f"    if (a == {json.dumps(a)} && b == {json.dumps(b)}) {{", f"        return {json.dumps(frames)};", "    }"]
+    lines += ["    line none: list[str] = [];", "    return none;", "}", ""]
+    if len("".join("".join(f) for f in joins.values())) > MAX_BYTES:
+        sys.exit("the swing combo is too long for a code line: take a swing out")
     for name, frames in anims:
         lines.append(f"function animFrames_{name}(): list[str] {{")
         lines.append("    return [")

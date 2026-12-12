@@ -348,6 +348,10 @@ function rigLoop() {
     line ovLoop = 0;
     line ovWait = 0;
     line ovEnded = 0;
+    line ovOut = 1;                  // frame from which the next swing may follow
+    line ovGlide = 0;                // ticks to glide into the first frame of a chained swing
+    line ovJoin: list[str] = [];     // frames on the way into a chained swing
+    line ovJoinAt = 1;               // the next of them to show
     line swinging = 0;
     line combo = 0;                  // next clip of the swing combo
     line sinceSwing = 1000;          // ticks since the last swing started
@@ -441,14 +445,15 @@ function rigLoop() {
                 line startSwing: str = "";
                 sinceSwing += 1;
                 if (global "swingReq %uuid" == 1) {
-                    // chain once the last one has struck (its recovery); a
-                    // click before that waits for it. Any earlier and the
-                    // blade is too far from the next one's start: it would snap
-                    if (swinging == 0 || ovFrame > ovFrames.len() - 4) {
+                    // chain from the last one's "out" marker on (see
+                    // overrides.tc); a click before that waits for it.
+                    // (ovFrame is the next to show, counted from 1: frame
+                    // ovOut has been shown once it is ovOut + 2.)
+                    if (swinging == 0 || ovFrame >= ovOut + 2) {
                         global "swingReq %uuid" = 0;
                         line clips = overrideClip(set, "swing_" + state);
                         if (clips != "") {
-                            if (sinceSwing > comboReset()) {
+                            if (swinging == 0 && sinceSwing > comboReset()) {
                                 combo = 0;
                             }
                             startSwing = comboClip(clips, combo);
@@ -458,7 +463,9 @@ function rigLoop() {
                     }
                 }
                 line wantOv: str = ovName;
+                line chained = 0;
                 if (startSwing != "") {
+                    chained = swinging;
                     wantOv = startSwing;
                     swinging = 1;
                 } else if (swinging == 0) {
@@ -466,6 +473,11 @@ function rigLoop() {
                 }
                 if (wantOv != ovName || startSwing != "") {
                     line oldMask: list[num] = ovMask;
+                    ovJoin = [];
+                    ovJoinAt = 1;
+                    if (chained == 1) {
+                        ovJoin = comboJoin(ovName, wantOv);
+                    }
                     ovName = wantOv;
                     ovEnded = 0;
                     ovMask = [];
@@ -475,6 +487,14 @@ function rigLoop() {
                         ovStep = num.parse(ovMeta[1] as str);
                         ovLoop = num.parse(ovMeta[2] as str);
                         ovFrame = 1;
+                        ovOut = num.parse(ovMeta[4] as str);
+                        ovGlide = 0;
+                        if (chained == 1) {
+                            ovFrame = num.parse(ovMeta[3] as str) + 1;   // its "in" marker
+                            if (ovJoin.len() == 0) {
+                                ovGlide = comboGlide();   // not a pair of one combo: straight there
+                            }
+                        }
                         ovWait = 0;
                         ovMask = clipParts(ovFrames);
                     }
@@ -538,15 +558,26 @@ function rigLoop() {
                         if (ovMask.find(0) > 0) {
                             lookHead = 0;
                         }
-                        applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, lookHead);
-                        ovFrame += 1;
                         ovWait = ovStep;
-                        if (ovFrame >= ovFrames.len()) {
-                            if (ovLoop == 1) {
-                                ovFrame = 2;
-                            } else {
-                                ovEnded = 1;      // a swing is over: the carry clip comes back
-                                swinging = 0;
+                        if (ovGlide > 0) {
+                            ovTicks = ovGlide;
+                            ovWait = ovGlide;
+                            ovGlide = 0;
+                        }
+                        if (ovJoinAt <= ovJoin.len()) {
+                            applyAnimFrame(rig, ovJoin[ovJoinAt] as str, 1, lookHead);
+                            ovJoinAt += 1;
+                            ovWait = 1;
+                        } else {
+                            applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, lookHead);
+                            ovFrame += 1;
+                            if (ovFrame >= ovFrames.len()) {
+                                if (ovLoop == 1) {
+                                    ovFrame = 2;
+                                } else {
+                                    ovEnded = 1;      // a swing is over: the carry clip comes back
+                                    swinging = 0;
+                                }
                             }
                         }
                     }

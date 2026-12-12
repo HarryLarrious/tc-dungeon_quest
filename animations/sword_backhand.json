@@ -3,6 +3,8 @@
  "length": 20,
  "loop": false,
  "step": 1,
+ "comboIn": 6,
+ "comboOut": 12,
  "parts": [
   "torso",
   "head",

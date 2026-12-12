@@ -78,10 +78,12 @@ G_LEFT = (REST["torso"] + REST["leftArm"] + g["leftArm"][1] + euler(g["leftArm"]
 #   fist    where the right fist is
 #   blade   where the blade points
 #   edge    its upper edge (a cut leads with the lower one)
+#   combo   ticks of the combo markers: where it starts when it follows another
+#           swing, and where the next one may take over
 #   right, left    the feet: x, z, lift, turn
 SWINGS = {
     "sword_slash": {
-        "length": 20,
+        "length": 20, "combo": (2, 12),
         "hips": {0: (0, 0), 3: (.05, .07), 5: (.05, .08), 7: (0, -.05), 9: (-.03, -.12), 12: (-.03, -.12), 16: (-.01, -.06), 20: (0, 0)},
         "torso": {0: (0, 0, 0), 2.5: (2, -15, -3), 5: (4, -27, -6), 6.5: (-2, -12, -3), 8: (-12, 12, 4), 10: (-17, 26, 8),
                   12.5: (-15, 25, 7), 16: (-6, 10, 3), 20: (0, 0, 0)},
@@ -96,7 +98,7 @@ SWINGS = {
         "left": {0: (-.125, 0, 0, 0), 4: (-.125, 0, 0, 0), 5.8: (-.14, -.17, .08, 2), 7.5: (-.15, -.32, 0, 6), 15: (-.15, -.32, 0, 6), 17.2: (-.14, -.15, .05, 3), 19.5: (-.125, 0, 0, 0)},
     },
     "sword_backhand": {
-        "length": 20,
+        "length": 20, "combo": (6, 12),
         "hips": {0: (0, 0), 3: (-.04, .05), 5: (-.05, .07), 7: (0, -.05), 9: (.03, -.13), 12: (.03, -.13), 16: (.01, -.06), 20: (0, 0)},
         "torso": {0: (0, 0, 0), 2.5: (1, 15, 3), 5: (2, 30, 6), 6.5: (-2, 14, 3), 8: (-9, -8, -2), 10: (-12, -26, -6),
                   12.5: (-11, -25, -5), 16: (-4, -10, -2), 20: (0, 0, 0)},
@@ -111,7 +113,7 @@ SWINGS = {
         "left": {0: (-.125, 0, 0, 0), 1.8: (-.15, .1, .05, 10), 3.6: (-.17, .2, 0, 18), 12.5: (-.17, .2, 0, 18), 14.5: (-.15, .1, .05, 8), 16.5: (-.125, 0, 0, 0)},
     },
     "sword_chop": {
-        "length": 24,
+        "length": 24, "combo": (4, 17),
         "hips": {0: (0, 0), 4: (0, .06), 7: (0, .09), 8.5: (0, -.01), 10.5: (0, -.18), 13.5: (0, -.18), 18.5: (0, -.08), 24: (0, 0)},
         "torso": {0: (0, 0, 0), 4: (5, -4, 0), 7: (10, -6, -1), 8.5: (0, -2, 0), 10.5: (-24, 4, 0), 13.5: (-25, 5, 0),
                   18.5: (-9, 2, 0), 24: (0, 0, 0)},
@@ -214,6 +216,7 @@ def main():
     for name in args or SWINGS:
         tracks, worst = solve(SWINGS[name])
         anim = {"name": name, "length": SWINGS[name]["length"], "loop": False, "step": 1,
+                "comboIn": SWINGS[name]["combo"][0], "comboOut": SWINGS[name]["combo"][1],
                 "parts": ["torso", "head", "rightLeg", "leftLeg", "rightArm", "leftArm", "sword"], "tracks": tracks}
         anim["baked"] = ga.bake(anim)      # marks it as made here: tools/mixamo_to_rig.py keeps such clips
         (folder / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")

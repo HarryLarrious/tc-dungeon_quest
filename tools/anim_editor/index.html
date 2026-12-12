@@ -80,7 +80,7 @@
     <label class="btn"><input id="skinFile" type="file" accept="image/png" hidden><span class="muted" style="cursor:pointer;border:1px solid var(--line);padding:3px 8px;border-radius:4px;">Load skin…</span></label>
   </div>
   <div id="view">
-    <div id="hint">Click a part · Shift+click more · R rotate · T move · G global / first part · Space play · ←/→ tick · Del delete key · Ctrl+C/V copy keys · Ctrl+Z/Y undo</div>
+    <div id="hint">Click a part · Shift+click more · R rotate · T move · G global / first part · Space play · I/O combo markers · ←/→ tick · Del delete key · Ctrl+C/V copy keys · Ctrl+Z/Y undo</div>
     <div id="toast"></div>
   </div>
   <div id="side">
@@ -116,6 +116,14 @@
     <h3>Sword clip</h3>
     <div class="row"><label style="width:auto"><input id="leftGrip" type="checkbox"> Left hand holds the grip</label></div>
     <p class="muted" id="gripNote"></p>
+    <h3>Combo markers</h3>
+    <div class="row"><label style="width:76px">Start (IN)</label><input id="comboIn" type="number" min="0" step="1" title="Tick it starts from when it follows another swing">
+      <button id="comboInHere" title="Put it at the playhead (I)">Here</button></div>
+    <div class="row"><label style="width:76px">Next (OUT)</label><input id="comboOut" type="number" min="1" step="1" title="Tick from which the next swing may take over">
+      <button id="comboOutHere" title="Put it at the playhead (O)">Here</button></div>
+    <div class="row"><button id="btnCombo" class="wide" title="Play the swings one after another, as fast clicking does in the game">▶ Play combo</button></div>
+    <p class="muted">In a combo the rig leaves a swing at OUT and glides over 3 ticks to the next
+      one's IN. On its own, a swing plays from start to end. Drag the flags on the timeline.</p>
     <h3>Parts this clip moves</h3>
     <div class="keys" id="drives"></div>
     <p class="muted">Parts left out keep walking, or looking where you look.</p>
@@ -475,6 +483,83 @@ function bake() {
   return { step, frames };
 }
 
+// ------------------------------------------------------ combo markers ----
+// anim.comboIn / comboOut, in ticks (see combo_frames in tools/gen_animations.py,
+// which also has the defaults for a clip without them).
+function comboMarks(a = anim) {
+  const count = Math.ceil(a.length / a.step) + 1;
+  const out = Math.max(1, Math.min(count - 2, a.comboOut == null ? count - 4 : Math.round(a.comboOut / a.step)));
+  return { in: Math.max(0, Math.min(out - 1, Math.round((a.comboIn || 0) / a.step))) * a.step, out: out * a.step };
+}
+function setMark(which, t) {
+  const m = comboMarks(), last = (Math.ceil(anim.length / anim.step) - 1) * anim.step;
+  t = Math.round(t / anim.step) * anim.step;
+  if (which === "in") { anim.comboIn = Math.max(0, Math.min(m.out - anim.step, t)); anim.comboOut = m.out; }
+  else { anim.comboOut = Math.max(m.in + anim.step, Math.min(last, t)); anim.comboIn = m.in; }
+}
+
+// The combo as the game plays it when you keep clicking: each swing until its
+// OUT, a glide, the next one from its IN, round and round.
+const GLIDE = 3;                   // comboGlide() in src/rig/overrides.tc
+let combo = null;
+function poseOf(clip, t) {
+  const mine = anim;
+  anim = clip;
+  applyPose(t);
+  anim = mine;
+  const pose = PARTS.map(p => ({ q: joints[p.id].quaternion.clone(), p: joints[p.id].position.clone() }));
+  pose.left = joints.sword.worldToLocal(joints.leftArm.localToWorld(new THREE.Vector3(0, -0.65, 0)));
+  return pose;
+}
+async function playCombo() {
+  if (combo) { stopCombo(); return; }
+  if (playing) togglePlay();
+  const blank = blankAnim(), clips = [];
+  for (const name of swordSet.combo) {
+    if (name === anim.name) { clips.push(anim); continue; }      // with the changes not saved yet
+    const res = await fetch("/api/anim?name=" + name);
+    if (!res.ok) continue;
+    const data = await res.json();
+    clips.push({ ...blank, ...data, tracks: { ...blank.tracks, ...data.tracks } });
+  }
+  if (!clips.length) { toast("The swing combo is empty: add a swing under \"Sword in game\"."); return; }
+  combo = { clips, i: 0, t: 0, glide: GLIDE, from: null };
+  $("btnCombo").textContent = "■ Stop combo";
+}
+function stopCombo() {
+  if (!combo) return;
+  combo = null;
+  $("btnCombo").textContent = "▶ Play combo";
+  applyPose(time);
+  updateClock();
+}
+function stepCombo(ticks) {
+  const c = combo;
+  if (c.glide < GLIDE) {
+    c.glide += ticks;
+    const to = poseOf(c.clips[c.i], c.t), w = Math.min(1, c.glide / GLIDE);
+    PARTS.forEach((p, n) => {
+      joints[p.id].quaternion.slerpQuaternions(c.from[n].q, to[n].q, w);
+      joints[p.id].position.lerpVectors(c.from[n].p, to[n].p, w);
+    });
+    // the left hand goes with the grip (as join() in tools/gen_animations.py)
+    rig.updateMatrixWorld(true);
+    const hand = joints.torso.worldToLocal(joints.sword.localToWorld(c.from.left.clone().lerp(to.left, w)));
+    joints.leftArm.position.copy(hand.sub(new THREE.Vector3(0, -0.65, 0).applyQuaternion(joints.leftArm.quaternion)));
+    rig.updateMatrixWorld(true);
+  } else {
+    c.t += ticks;
+    const out = comboMarks(c.clips[c.i]).out;
+    if (c.t >= out) {
+      c.from = poseOf(c.clips[c.i], out);
+      c.i = (c.i + 1) % c.clips.length;
+      c.t = comboMarks(c.clips[c.i]).in;
+      c.glide = 0;
+    } else poseOf(c.clips[c.i], c.t);
+  }
+  $("clock").textContent = c.glide < GLIDE ? `→ ${c.clips[c.i].name || "this one"}` : `${c.clips[c.i].name || "this one"} ${Math.round(c.t)}`;
+}
+
 // ------------------------------------------------------------- gizmo ----
 const gizmo = new TransformControls(camera, renderer.domElement);
 gizmo.setMode("rotate");
@@ -484,7 +569,7 @@ scene.add(gizmo.getHelper());
 gizmo.addEventListener("dragging-changed", e => {
   orbit.enabled = !e.value;
   gizmoDragging = e.value;
-  if (e.value) { pushUndo(); if (playing) togglePlay(); startGroup(); }
+  if (e.value) { pushUndo(); stopCombo(); if (playing) togglePlay(); startGroup(); }
   else { group = null; refreshAll(); }
 });
 gizmo.addEventListener("objectChange", () => {
@@ -713,6 +798,10 @@ function refreshTop() {
   $("loop").checked = anim.loop;
   $("step").value = anim.step;
   $("leftGrip").checked = !!anim.leftGrip;
+  const marks = comboMarks();
+  $("comboIn").value = marks.in;
+  $("comboOut").value = marks.out;
+  for (const id of ["comboIn", "comboInHere", "comboOut", "comboOutHere"]) $(id).disabled = anim.loop;
   for (const p of PARTS) driveBoxes[p.id].checked = drives(p.id);
   attachGizmo();
 }
@@ -736,14 +825,25 @@ $("leftGrip").onchange = () => {
   if (anim.leftGrip && !drives("sword")) anim.parts = [...PARTS.map(p => p.id).filter(drives), "sword"];
   refreshAll();
 };
+for (const [id, which] of [["comboIn", "in"], ["comboOut", "out"]]) {
+  $(id).addEventListener("change", () => { pushUndo(); setMark(which, +$(id).value || 0); refreshAll(); });
+  $(id + "Here").onclick = () => markHere(which);
+}
+function markHere(which) {
+  if (anim.loop) { toast("Only a swing has combo markers, not a loop."); return; }
+  pushUndo();
+  setMark(which, time);
+  refreshAll();
+}
+$("btnCombo").onclick = playCombo;
 $("length").addEventListener("change", () => {
   pushUndo();
   anim.length = Math.max(1, Math.min(2000, Math.round(+$("length").value || 1)));
   time = Math.min(time, anim.length);
   refreshAll();
 });
-$("loop").addEventListener("change", () => { pushUndo(); anim.loop = $("loop").checked; });
-$("step").addEventListener("change", () => { pushUndo(); anim.step = +$("step").value; });
+$("loop").addEventListener("change", () => { pushUndo(); anim.loop = $("loop").checked; refreshAll(); });
+$("step").addEventListener("change", () => { pushUndo(); anim.step = +$("step").value; refreshAll(); });
 $("animName").addEventListener("change", () => {
   anim.name = $("animName").value.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 32);
   $("animName").value = anim.name;
@@ -883,7 +983,8 @@ const timeBox = $("time");
 const tl = document.createElement("canvas");
 timeBox.appendChild(tl);
 const tg = tl.getContext("2d");
-const LABEL_W = 110, RULER_H = 26, ROW_H = 30;
+const LABEL_W = 110, RULER_H = 32, ROW_H = 29;
+const FLAG_Y = 20, FLAG_W = 26, MARK_COLOR = { in: "#5fd08a", out: "#c98bff" };
 let pxPerTick = 14, scrollX = 0;
 const tickX = t => LABEL_W + (t - scrollX) * pxPerTick;
 const xTick = x => (x - LABEL_W) / pxPerTick + scrollX;
@@ -956,6 +1057,18 @@ function drawTimeline() {
       tg.strokeStyle = "#111"; tg.stroke();
     }
   });
+  // combo markers: the part between them plays in a combo
+  if (!anim.loop) {
+    const m = comboMarks();
+    for (const which of ["in", "out"]) {
+      const x = Math.round(tickX(m[which])) + 0.5, side = which === "in" ? 0 : -FLAG_W;
+      tg.strokeStyle = tg.fillStyle = MARK_COLOR[which];
+      tg.beginPath(); tg.moveTo(x, FLAG_Y); tg.lineTo(x, rowY(PARTS.length)); tg.stroke();
+      tg.fillRect(x + side, FLAG_Y, FLAG_W, RULER_H - FLAG_Y);
+      tg.fillStyle = "#14161a"; tg.font = "bold 9px system-ui";
+      tg.fillText(which.toUpperCase(), x + side + (which === "in" ? 8 : 4), FLAG_Y + 6);
+    }
+  }
   // labels
   tg.fillStyle = "#1c1e23"; tg.fillRect(0, 0, LABEL_W, h);
   tg.font = "12px system-ui";
@@ -985,6 +1098,13 @@ function keyUnder(x, y) {
   return null;
 }
 
+function markUnder(x, y) {
+  if (anim.loop || y < FLAG_Y || y >= RULER_H || x < LABEL_W) return null;
+  const m = comboMarks(), a = x - tickX(m.in), b = tickX(m.out) - x;
+  const inHit = a >= -4 && a <= FLAG_W, outHit = b >= -4 && b <= FLAG_W;
+  return inHit && outHit ? (a < b ? "in" : "out") : inHit ? "in" : outHit ? "out" : null;
+}
+
 let drag = null;
 tl.addEventListener("pointerdown", e => {
   const r = tl.getBoundingClientRect();
@@ -995,6 +1115,8 @@ tl.addEventListener("pointerdown", e => {
     if (row >= 0 && row < PARTS.length) selectPart(PARTS[row].id, e.shiftKey || e.ctrlKey || e.metaKey);
     return;
   }
+  const mark = markUnder(x, y);
+  if (mark) { drag = { kind: "mark", which: mark, undone: false, off: tickX(comboMarks()[mark]) - x }; stopCombo(); return; }
   const hit = y >= RULER_H ? keyUnder(x, y) : null;
   if (hit) {
     const id = keyId(hit.part, hit.k);
@@ -1011,9 +1133,16 @@ tl.addEventListener("pointerdown", e => {
   }
 });
 tl.addEventListener("pointermove", e => {
-  if (!drag) return;
   const r = tl.getBoundingClientRect();
   const x = e.clientX - r.left;
+  if (!drag) { tl.style.cursor = markUnder(x, e.clientY - r.top) ? "ew-resize" : ""; return; }
+  if (drag.kind === "mark") {
+    if (!drag.undone) { pushUndo(); drag.undone = true; }
+    setMark(drag.which, xTick(x + drag.off));
+    refreshTop();
+    setTime(comboMarks()[drag.which]);        // show the pose it is at
+    return;
+  }
   if (drag.kind === "time") { setTime(Math.max(0, Math.round(xTick(x)))); return; }
   const dt = Math.round(xTick(x)) - drag.startT;
   if (dt === drag.moved) return;
@@ -1077,12 +1206,14 @@ function updateClock() {
   $("clock").textContent = `${Math.round(time)} / ${anim.length} ticks · ${(time / 20).toFixed(2)}s`;
 }
 function setTime(t) {
+  stopCombo();
   time = Math.max(0, t);
   applyPose(time);
   refreshFields();
   drawTimeline();
 }
 function togglePlay() {
+  stopCombo();
   playing = !playing;
   if (playing && time >= anim.length) time = 0;
   $("btnPlay").textContent = playing ? "❚❚" : "▶";
@@ -1092,6 +1223,7 @@ $("btnPlay").onclick = togglePlay;
 $("btnStop").onclick = () => { if (playing) togglePlay(); setTime(0); };
 
 function refreshAll() {
+  stopCombo();
   refreshTop();
   applyPose(time);
   refreshFields();
@@ -1141,6 +1273,8 @@ addEventListener("keydown", e => {
     case "r": case "R": setMode("rotate"); break;
     case "t": case "T": setMode("translate"); break;
     case "g": case "G": toggleSpace(); break;
+    case "i": case "I": markHere("in"); break;
+    case "o": case "O": markHere("out"); break;
     case "ArrowLeft": setTime(Math.max(0, Math.round(time) - 1)); break;
     case "ArrowRight": setTime(Math.round(time) + 1); break;
     case "Home": setTime(0); break;
@@ -1175,6 +1309,7 @@ let last = performance.now();
 function frame(now) {
   const dt = (now - last) / 1000;
   last = now;
+  if (combo) stepCombo(Math.min(dt, 0.1) * 20);
   if (playing) {
     time += dt * 20;
     if (time >= anim.length) {
@@ -1195,7 +1330,7 @@ loadSwordSet().then(() => listAnims());
 refreshAll();
 resize();
 requestAnimationFrame(frame);
-window.__editor = { get anim() { return anim; }, bake, setTime, selectPart, setKey, refreshAll, joints, gizmo, pivot };
+window.__editor = { get anim() { return anim; }, bake, setTime, selectPart, setKey, refreshAll, joints, gizmo, pivot, comboMarks, get combo() { return combo; } };
 </script>
 </body>
 </html>
