@@ -130,17 +130,18 @@ vec4 calculateFinalColor(vec4 color) {
 }
 
 void main() {
-    // Clip your own rig in first person, and nothing else. Only the rig's
-    // body parts can clip: they are marked by their height (pushed down
+    // Clip your own rig in first person, all but its arms (parts 2 and 3),
+    // and nothing else. Only the rig's body parts can clip: they are marked by their height (pushed down
     // 1024 * part, decoded in entity.vsh as rigView.w = 1). Unmarked things,
     // the rig's sword (item shader) and every other entity, always draw.
     // In first person the camera is at your eyes, inside the rig's head,
-    // with the body right below it: drop every rig part within 1.2 blocks of
+    // with the body right below it: drop the other rig parts within 1.2 blocks of
     // the camera's vertical line, from 2.4 below to 0.6 above it. In third
     // person the camera is a few blocks away, so the rig draws as usual.
     // An NPC's rig (the blacksmith) has a marked pixel in a corner of its skin
     // that skins don't use (tools/gen_smith_models.py): it is never clipped.
-    if (rigView.w > 0.5 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6
+    int clipPart = int(floor(texCoord0.x * 0.5));
+    if (rigView.w > 0.5 && clipPart != 2 && clipPart != 3 && length(rigView.xz) < 1.2 && rigView.y > -2.4 && rigView.y < 0.6
             && distance(texelFetch(Sampler0, ivec2(0, 0), 0), vec4(1.0, 0.0, 1.0, 0.502)) > 0.05) {
         discard;
     }

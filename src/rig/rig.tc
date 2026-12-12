@@ -13,7 +13,7 @@
 // head, k = 0, is moved down 1024 * 6 so the shader can find it too); the
 // pack's entity shader reads k back from that height, moves the part back up
 // and maps the matching body part of the skin onto the cube. It also hides
-// your own rig in first person; nothing unmarked is clipped.
+// your own rig in first person, except the arms; nothing unmarked is clipped.
 //
 // A rig faces away from its display yaw, so its yaw is the body yaw + 180.
 // Limbs are posed with the display's left rotation, which

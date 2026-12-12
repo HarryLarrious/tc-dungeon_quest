@@ -10,7 +10,8 @@
 // below the camera can only be a rig part: read k back from its height, move
 // the vertex back up, and pass k to the fragment shader inside the texture
 // coordinate (u + 2k). entity.fsh then maps the head texture onto the
-// matching body part of the skin, and hides your own rig in first person.
+// matching body part of the skin, and hides your own rig in first person,
+// except its arms.
 // Nothing unmarked is clipped: players hide their own bodies with
 // Invisibility (see hidePlayerBody in src/rig/rig.tc).
 

@@ -112,7 +112,7 @@ vec4 calculateFinalColor(vec4 color) {
 #endif
 
 void main() {
-    // The rig's sword is never clipped: only the rig's body parts are (in
+    // The rig's sword is never clipped: only the rig's head, torso and legs are (in
     // first person, see entity.fsh), so you see your own sword swing.
     vec4 color = texture(Sampler0, texCoord0);
     ivec4 t = ivec4(round(color * 255.0));
