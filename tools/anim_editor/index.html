@@ -115,7 +115,7 @@
       Selected keys in the timeline get the easing you pick here.</p>
     <h3>Weapon</h3>
     <div class="row"><select id="weapon" class="wide" title="The weapon in the hand, and whose clips are set below">
-      <option value="sword">Sword</option><option value="dagger">Dagger</option></select></div>
+      <option value="sword">Sword</option><option value="dagger">Dagger</option><option value="greatsword">Greatsword</option></select></div>
     <div class="row"><label style="width:auto"><input id="leftGrip" type="checkbox"> Left hand holds the grip</label></div>
     <p class="muted" id="gripNote"></p>
     <h3>Combo markers</h3>
@@ -164,14 +164,16 @@ const PARTS = [
 ];
 // The weapon (tools/gen_weapons.py, pixels; part "sword"): it hangs in the right fist, HAND_Y
 // below the shoulder, its blade leaning WRIST_TILT up out of it. Its track
-// is the wrist's turn about that fist. The left fist holds GRIP_GAP lower.
-const HAND_DROP = 10.4 / 16, GRIP_GAP = 4 / 16, WRIST_TILT = 25 * Math.PI / 180;
-// hand: where the fist holds it; hands: how many do; pieces: from, to, width, thickness, colour
+// is the wrist's turn about that fist. The left fist holds `gap` lower (blocks).
+const HAND_DROP = 10.4 / 16, WRIST_TILT = 25 * Math.PI / 180;
+// hand: where the fist holds it; hands: how many do, gap apart; swing: ticks of a new one; pieces: from, to, width, thickness, colour
 const WEAPONS = {
-  sword: { name: "Sword", hand: 7.5, hands: 2, pieces: [[0, 1.5, 2, 2, 0xb08a3a], [1.5, 9.5, 1.2, 1.2, 0x5b3a26], [9.5, 10.5, 6, 2, 0xd9a93f],
+  sword: { name: "Sword", hand: 7.5, hands: 2, gap: 4 / 16, pieces: [[0, 1.5, 2, 2, 0xb08a3a], [1.5, 9.5, 1.2, 1.2, 0x5b3a26], [9.5, 10.5, 6, 2, 0xd9a93f],
   [10.5, 27.5, 2, 0.8, 0xcfd6de], [27.5, 29.5, 1.2, 0.6, 0xcfd6de], [29.5, 30.5, 0.5, 0.4, 0xcfd6de]] },
-  dagger: { name: "Dagger", hand: 3.3, hands: 1, pieces: [[0, 1.3, 1.8, 1.8, 0xb0b8c4], [1.3, 5.4, 1.1, 1.1, 0x3a2e46], [5.4, 6.3, 4.6, 1.7, 0xb0b8c4],
+  dagger: { name: "Dagger", hand: 3.3, hands: 1, gap: 4 / 16, pieces: [[0, 1.3, 1.8, 1.8, 0xb0b8c4], [1.3, 5.4, 1.1, 1.1, 0x3a2e46], [5.4, 6.3, 4.6, 1.7, 0xb0b8c4],
     [6.3, 13.3, 2.2, 0.8, 0x94a2b6], [13.3, 15.6, 1.5, 0.6, 0xb4c0d0], [15.6, 17.2, 0.7, 0.4, 0xe2eaf4]] },
+  greatsword: { name: "Greatsword", hand: 10.2, hands: 2, gap: 5 / 16, swing: 30, pieces: [[0, 2, 2.8, 2.8, 0xa4703e], [2, 12.5, 1.4, 1.4, 0x702226], [12.5, 14.2, 9.4, 2.4, 0xa4703e],
+    [14.2, 16.6, 2.6, 1.4, 0xa4703e], [16.6, 36, 4, 1, 0x9ea4ac], [36, 39.6, 2.8, 0.8, 0xb4bac2], [39.6, 42, 1.4, 0.5, 0xd6dce2]] },
 };
 const BLADE = new THREE.Vector3(0, Math.sin(WRIST_TILT), -Math.cos(WRIST_TILT));
 const TORSO_C = new THREE.Vector3(0, 1.125, 0);
@@ -446,7 +448,7 @@ function gripLeft() {
   const arm = joints.rightArm, left = joints.leftArm;
   const fist = new THREE.Vector3(0, -HAND_DROP, 0).applyQuaternion(arm.quaternion).add(arm.position);
   const blade = BLADE.clone().applyQuaternion(joints.sword.quaternion).applyQuaternion(arm.quaternion);
-  const d = fist.addScaledVector(blade, -GRIP_GAP).sub(left.position);
+  const d = fist.addScaledVector(blade, -WEAPONS[weaponOf(anim)].gap).sub(left.position);
   const n = d.length();
   d.divideScalar(n);
   left.rotation.set(Math.atan2(-d.z, -d.y), 0, Math.asin(Math.max(-1, Math.min(1, d.x))), "XYZ");
@@ -901,7 +903,7 @@ $("btnSwing").onclick = async () => {
   if (!r.ok) { toast("No idle clip of this weapon to take the guard pose from."); return; }
   const guard = await r.json();
   pushUndo();
-  anim = { ...blankAnim(), length: 20, step: 1, weapon, leftGrip: WEAPONS[weapon].hands === 2, parts: PARTS.map(p => p.id) };
+  anim = { ...blankAnim(), length: WEAPONS[weapon].swing || 20, step: 1, weapon, leftGrip: WEAPONS[weapon].hands === 2, parts: PARTS.map(p => p.id) };
   for (const p of PARTS) {
     const k = (guard.tracks[p.id] || [])[0] || { rot: [0, 0, 0], pos: [0, 0, 0] };
     anim.tracks[p.id] = [0, anim.length].map(t => ({ t, rot: [...k.rot], pos: [...k.pos], ease: "Sine", dir: "InOut" }));

@@ -42,6 +42,9 @@ function animSetFor(held: item): str {
     if (held.getModel() == "dq:dagger") {
         return "dagger";
     }
+    if (held.getModel() == "dq:greatsword") {
+        return "greatsword";
+    }
     return "";
 }
 
@@ -49,6 +52,9 @@ function animSetFor(held: item): str {
 function heldItemFor(set: str): item {
     if (set == "dagger") {
         return daggerHeldItem();
+    }
+    if (set == "greatsword") {
+        return greatswordHeldItem();
     }
     return swordHeldItem();
 }

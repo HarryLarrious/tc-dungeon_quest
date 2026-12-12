@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the 3D weapons (the sword and the dagger): for each its texture and
+"""Write the 3D weapons (sword, dagger, greatsword): for each its texture and
 two models, from one description.
 
   dq:item/<name>        the item you carry. Laid out for the inventory (tip
@@ -79,10 +79,28 @@ DAGGER_COLORS = {
     "brown": (58, 46, 70), "browndk": (34, 26, 44), "gem": (58, 200, 160),
 }
 
+# The greatsword: a long two-handed grip and a wide, heavy blade.
+GREATSWORD_PIECES = [
+    ("pommel", 0.0,  2.0,  2.8, 2.8, "pommel"),
+    ("grip",   2.0,  12.5, 1.4, 1.4, "grip"),
+    ("guard",  12.5, 14.2, 9.4, 2.4, "gold"),
+    ("collar", 14.2, 16.6, 2.6, 1.4, "gold"),
+    ("blade",  16.6, 36.0, 4.0, 1.0, "blade"),
+    ("taper",  36.0, 39.6, 2.8, 0.8, "blade"),
+    ("point",  39.6, 42.0, 1.4, 0.5, "blade"),
+]
+GREATSWORD_COLORS = {
+    "edge": (214, 220, 226), "light": (158, 164, 172), "fuller": (84, 88, 98),
+    "mid": (132, 138, 148), "dark": (86, 92, 102),
+    "gold": (164, 112, 62), "goldhi": (212, 160, 98), "golddk": (104, 66, 36),
+    "brown": (112, 34, 38), "browndk": (66, 18, 24), "gem": (74, 142, 232),
+}
+
 # hand: where the right fist holds it; gui, ground: display scales
 WEAPONS = {
     "sword": {"pieces": PIECES, "length": LENGTH, "hand": HAND, "colors": SWORD_COLORS, "gui": 1.05, "ground": 0.5},
     "dagger": {"pieces": DAGGER_PIECES, "length": 17.2, "hand": 3.3, "colors": DAGGER_COLORS, "gui": 1.65, "ground": 0.7},
+    "greatsword": {"pieces": GREATSWORD_PIECES, "length": 42.0, "hand": 10.2, "colors": GREATSWORD_COLORS, "gui": 0.8, "ground": 0.5},
 }
 
 

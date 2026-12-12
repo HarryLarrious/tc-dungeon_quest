@@ -26,8 +26,8 @@
 // pose), so in their own view their rig sinks 0.3 blocks while they hold
 // sneak.
 //
-// A seventh display, the rig's weapon ("rig sword" in the code: dq:sword_held
-// or dq:dagger_held, see src/items/), rides along too. It copies the right arm's translation and rotation, so it
+// A seventh display, the rig's weapon ("rig sword" in the code: dq:sword_held,
+// dq:dagger_held or dq:greatsword_held, see src/items/), rides along too. It copies the right arm's translation and rotation, so it
 // stays in the fist, and is only drawn while the player holds that
 // weapon. It is pushed down 1024 * 7 and found by the pack's item shader.
 //

@@ -83,6 +83,9 @@ G_LEFT = (REST["torso"] + REST["leftArm"] + g["leftArm"][1] + euler(g["leftArm"]
 #   right, left    the feet: x, z, lift, turn
 #   off     only for a one-handed weapon (tools/gen_dagger_anims.py): where the
 #           left fist is; without it both hands hold the grip
+#   gap     for another two-handed weapon (tools/gen_greatsword_anims.py): blocks
+#           from the right fist to the left on the grip. The sword's own has no
+#           gap here, and eases out of and into its hand-keyed guard.
 SWINGS = {
     "sword_slash": {
         "length": 20, "combo": (2, 12),
@@ -141,6 +144,7 @@ def near(deg, ref):
 
 def solve(swing):
     length, one_handed = swing["length"], "off" in swing
+    own_guard = one_handed or "gap" in swing          # its table has the guard pose itself
     c = {n: curve(swing[n], loop=swing.get("loop", False))
          for n in ("hips", "torso", "head", "fist", "blade", "edge", "off") if n in swing}
     feet = {"rightLeg": curve(swing["right"], False), "leftLeg": curve(swing["left"], False)}
@@ -155,7 +159,7 @@ def solve(swing):
 
     for t in range(length + 1):
         guard = 1 - min(1, min(t, length - t) / 4)            # 1 in the guard, 0 in the swing
-        guard = 0 if one_handed else guard * guard * (3 - 2 * guard)
+        guard = 0 if own_guard else guard * guard * (3 - 2 * guard)
         body = euler(c["torso"](t))
         back = body.inv()
         # hips as high as the stretched-out legs allow
@@ -184,7 +188,7 @@ def solve(swing):
         edge = unit(edge - (edge @ blade) * blade)
         sword = back * Rot.from_matrix(np.column_stack([np.cross(edge, -blade), edge, -blade]))
         fist = back.apply(c["fist"](t) - torso)
-        grip = back.apply(c["off"](t) - torso) if one_handed else fist + back.apply(-GAP * blade + guard * G_LEFT)
+        grip = back.apply(c["off"](t) - torso) if one_handed else fist + back.apply(-swing.get("gap", GAP) * blade + guard * G_LEFT)
         r_off, l_off = guard * g["rightArm"][1], guard * g["leftArm"][1]
         d = fist - REST["rightArm"] - r_off
         base = frame(d, np.array([1.0, 0, 0]))
