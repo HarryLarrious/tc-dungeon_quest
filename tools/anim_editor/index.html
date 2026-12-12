@@ -80,7 +80,7 @@
     <label class="btn"><input id="skinFile" type="file" accept="image/png" hidden><span class="muted" style="cursor:pointer;border:1px solid var(--line);padding:3px 8px;border-radius:4px;">Load skin…</span></label>
   </div>
   <div id="view">
-    <div id="hint">Click a part · R rotate · T move · Space play · ←/→ tick · Del delete key · Ctrl+C/V copy keys · Ctrl+Z/Y undo</div>
+    <div id="hint">Click a part · Shift+click more · R rotate · T move · G global / first part · Space play · ←/→ tick · Del delete key · Ctrl+C/V copy keys · Ctrl+Z/Y undo</div>
     <div id="toast"></div>
   </div>
   <div id="side">
@@ -89,8 +89,9 @@
     <div class="row">
       <button id="modeRot" class="on" title="R">Rotate</button>
       <button id="modeMove" title="T">Move</button>
-      <button id="space" title="Gizmo space">Local</button>
+      <button id="space" title="G">Local</button>
     </div>
+    <p class="muted" id="groupNote"></p>
     <h3>Rotation (°)</h3>
     <div class="row xyz"><label>X</label><input id="rx" type="number" step="1"></div>
     <div class="row xyz"><label>Y</label><input id="ry" type="number" step="1"></div>
@@ -271,6 +272,7 @@ function skinBox(w, h, d, u, v, inflate) {
 const innerMat = new THREE.MeshLambertMaterial({ map: skinTex, alphaTest: 0.5 });
 const outerMat = new THREE.MeshLambertMaterial({ map: skinTex, alphaTest: 0.5, side: THREE.DoubleSide });
 const selMat = new THREE.MeshBasicMaterial({ color: 0x4f8cff, wireframe: true, transparent: true, opacity: 0.5 });
+const leadMat = new THREE.MeshBasicMaterial({ color: 0xe0a33a, wireframe: true, transparent: true, opacity: 0.5 });
 
 const rig = new THREE.Group();
 scene.add(rig);
@@ -352,7 +354,9 @@ function ease(style, dir, t) {
 // tracks[part] = sorted keys {t, rot:[x,y,z] degrees, pos:[x,y,z] blocks, ease, dir}
 // A key's easing shapes the way to the next key.
 let anim = blankAnim();
-let time = 0, playing = false, selPart = null, selKeys = new Set(), clipboard = null;
+// selParts: the selected parts, in the order they were picked; selPart is the
+// first of them, which the gizmo sits on and the fields show.
+let time = 0, playing = false, selParts = [], selPart = null, selKeys = new Set(), clipboard = null;
 const undoStack = [], redoStack = [];
 
 function blankAnim() {
@@ -416,7 +420,7 @@ const D2R = Math.PI / 180;
 /** Does the clip move `part`? (No list: every part but the sword.) */
 function drives(part) { return anim.parts ? anim.parts.includes(part) : part !== "sword"; }
 
-let gripMiss = 0;
+let gripMiss = 0, gizmoDragging = false;
 /** Point the left arm at the grip, as tools/gen_sword_anims.py does. Returns
     how far the fist ends up from it (blocks; the arms don't bend). */
 function gripLeft() {
@@ -440,6 +444,7 @@ function applyPose(t) {
   joints.sword.visible = drives("sword");
   if (anim.leftGrip) gripMiss = gripLeft();
   rig.updateMatrixWorld(true);
+  if (!gizmoDragging) syncPivot();
 }
 
 /** Pose of every part at every `step` ticks, as the game takes it:
@@ -476,40 +481,121 @@ gizmo.setMode("rotate");
 gizmo.setSpace("local");
 gizmo.setRotationSnap(null);
 scene.add(gizmo.getHelper());
-let gizmoDragging = false;
 gizmo.addEventListener("dragging-changed", e => {
   orbit.enabled = !e.value;
   gizmoDragging = e.value;
-  if (e.value) { pushUndo(); if (playing) togglePlay(); }
-  else refreshAll();
+  if (e.value) { pushUndo(); if (playing) togglePlay(); startGroup(); }
+  else { group = null; refreshAll(); }
 });
 gizmo.addEventListener("objectChange", () => {
   if (!selPart) return;
-  const j = joints[selPart];
+  if (group) { moveGroup(); return; }
+  const j = joints[targets()[0]];
   const rot = [j.rotation.x / D2R, j.rotation.y / D2R, j.rotation.z / D2R];
-  const pos = j.position.clone().sub(new THREE.Vector3(...DEF[selPart].rest)).toArray();
-  setKey(selPart, rot, pos);
+  const pos = j.position.clone().sub(new THREE.Vector3(...DEF[targets()[0]].rest)).toArray();
+  setKey(targets()[0], rot, pos);
   refreshFields();
   drawTimeline();
 });
 
-function selectPart(id) {
-  if (selPart) joints[selPart].userData.sel.visible = false;
-  selPart = id;
-  if (id) {
-    joints[id].userData.sel.visible = true;
+/** Select `id` alone (null: nothing); with `add`, put it in or take it out of
+    the selection. */
+function selectPart(id, add = false) {
+  if (gizmoDragging) return;
+  if (!add) selParts = id ? [id] : [];
+  else if (id) selParts = selParts.includes(id) ? selParts.filter(p => p !== id) : [...selParts, id];
+  selPart = selParts[0] || null;
+  for (const p of PARTS) {
+    const sel = joints[p.id].userData.sel;
+    sel.visible = selParts.includes(p.id);
+    const mat = selParts.length > 1 && p.id === selPart ? leadMat : selMat;
+    sel.traverse(o => { if (o.isMesh) o.material = mat; });
   }
   attachGizmo();
   refreshFields();
   drawTimeline();
 }
 
-/** Is the selected part posed by the left hand's grip, not by its keys? */
-function gripped() { return selPart === "leftArm" && !!anim.leftGrip; }
+/** Is `part` posed by the left hand's grip, not by its keys? */
+function gripped(part) { return part === "leftArm" && !!anim.leftGrip; }
+/** The selected parts that can be posed, first one first. */
+function targets() { return selParts.filter(p => !gripped(p)); }
 function attachGizmo() {
-  if (!selPart || gripped()) { gizmo.detach(); return; }
-  if (gizmo.object !== joints[selPart]) gizmo.attach(joints[selPart]);
-  if (selPart === "sword" && gizmo.mode === "translate") setMode("rotate");   // it stays in the hand
+  const parts = targets();
+  if (!parts.length) { gizmo.detach(); return; }
+  syncPivot();
+  const on = parts.length > 1 ? pivot : joints[parts[0]];
+  if (gizmo.object !== on) gizmo.attach(on);
+  if (parts.length === 1 && parts[0] === "sword" && gizmo.mode === "translate") setMode("rotate");   // it stays in the hand
+}
+
+// ------------------------------------------------- several parts at once ----
+// With several parts selected the gizmo holds `pivot`, on the first one's
+// joint, and every part follows it from where it was when the drag began:
+//   Global      axes of the world; a turn turns each part about its own joint
+//   First part  axes of the first part; a turn swings them all as one piece
+//               about the first part's joint
+// Moving shifts them all by the same amount either way. A part whose torso
+// (or arm, for the sword) is also selected is carried by it, not moved twice.
+const pivot = new THREE.Object3D();
+scene.add(pivot);
+const PARENT = { head: "torso", rightArm: "torso", leftArm: "torso", rightLeg: "torso", leftLeg: "torso", sword: "rightArm" };
+const PARENTS_FIRST = ["torso", "head", "rightArm", "leftArm", "rightLeg", "leftLeg", "sword"];
+let group = null;
+
+function syncPivot() {
+  const lead = targets()[0];
+  if (!lead) return;
+  joints[lead].getWorldPosition(pivot.position);
+  joints[lead].getWorldQuaternion(pivot.quaternion);
+  pivot.updateMatrixWorld(true);
+}
+
+function startGroup() {
+  const parts = targets();
+  group = null;
+  if (parts.length < 2) return;
+  group = { parts, pos: pivot.position.clone(), quat: pivot.quaternion.clone(), start: {} };
+  for (const { id } of PARTS) {
+    const j = joints[id];
+    group.start[id] = { pos: j.position.clone(), quat: j.quaternion.clone(), rot: sample(id, time).rot,
+      wpos: j.getWorldPosition(new THREE.Vector3()), wquat: j.getWorldQuaternion(new THREE.Quaternion()) };
+  }
+}
+
+/** The same turn as `rot` (Euler XYZ, degrees) written closest to `near`, so
+    the way between two keys doesn't go round the long way. */
+function nearEuler(rot, near) {
+  const wrap = r => r.map((v, i) => v + 360 * Math.round((near[i] - v) / 360));
+  const a = wrap(rot), b = wrap([rot[0] + 180, 180 - rot[1], rot[2] + 180]);
+  const far = r => r.reduce((sum, v, i) => sum + Math.abs(v - near[i]), 0);
+  return far(b) < far(a) - 1e-6 ? b : a;
+}
+
+function moveGroup() {
+  const asOne = gizmo.space === "local", moving = gizmo.mode === "translate";
+  const turn = pivot.quaternion.clone().multiply(group.quat.clone().invert());
+  const shift = pivot.position.clone().sub(group.pos);
+  const world = {};
+  for (const id of PARENTS_FIRST) {
+    const s = group.start[id], up = world[PARENT[id]] || { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+    const down = up.quat.clone().invert();
+    const w = { pos: s.pos.clone().applyQuaternion(up.quat).add(up.pos), quat: up.quat.clone().multiply(s.quat) };
+    if (group.parts.includes(id)) {
+      w.quat = turn.clone().multiply(s.wquat);
+      if (id !== "sword") {           // the sword stays in the hand
+        if (moving) w.pos = s.wpos.clone().add(shift);
+        else if (asOne) w.pos = s.wpos.clone().sub(group.pos).applyQuaternion(turn).add(group.pos);
+      }
+      const e = new THREE.Euler().setFromQuaternion(down.clone().multiply(w.quat), "XYZ");
+      const pos = w.pos.clone().sub(up.pos).applyQuaternion(down).sub(new THREE.Vector3(...DEF[id].rest));
+      setKey(id, nearEuler([e.x / D2R, e.y / D2R, e.z / D2R], s.rot), pos.toArray());
+    }
+    world[id] = w;
+  }
+  applyPose(time);
+  refreshFields();
+  drawTimeline();
 }
 
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -521,8 +607,9 @@ renderer.domElement.addEventListener("pointerup", e => {
   mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects(meshes.filter(m => m.userData.part !== "sword" || drives("sword")), false)[0];
-  if (hit) selectPart(hit.object.userData.part);
-  else if (!gizmo.axis) selectPart(null);
+  const add = e.shiftKey || e.ctrlKey || e.metaKey;
+  if (hit) selectPart(hit.object.userData.part, add);
+  else if (!gizmo.axis && !add) selectPart(null);
 });
 
 // ------------------------------------------------------------ fields ----
@@ -532,39 +619,49 @@ for (const e of EASES) easeSel.add(new Option(e, e));
 
 function refreshFields() {
   const on = !!selPart;
-  $("partName").textContent = on ? PARTS.find(p => p.id === selPart).name : "Click a part";
-  for (const id of ["rx", "ry", "rz", "px", "py", "pz", "btnKey", "btnDelKey", "btnReset"]) $(id).disabled = !on || gripped();
-  for (const id of ["px", "py", "pz"]) if (selPart === "sword") $(id).disabled = true;
+  const names = selParts.map(id => PARTS.find(p => p.id === id).name), many = targets().length > 1;
+  $("partName").textContent = on ? names.join(" + ") : "Click a part";
+  const local = gizmo.space === "local";
+  $("space").textContent = !local ? "Global" : many ? "First part" : "Local";
+  $("groupNote").textContent = !many ? ""
+    : (local ? `They turn as one piece about the first part (${names[selParts.indexOf(targets()[0])]}), along its axes.`
+      : "Each turns about its own joint, along the world's axes.")
+      + " G switches. The fields show the first part; a change there is added to all.";
+  for (const id of ["rx", "ry", "rz", "px", "py", "pz", "btnKey", "btnDelKey", "btnReset"]) $(id).disabled = !targets().length;
+  for (const id of ["px", "py", "pz"]) if (targets().every(p => p === "sword")) $(id).disabled = true;
   $("gripNote").textContent = !anim.leftGrip ? ""
     : Math.abs(gripMiss) > 0.06 ? `Left hand is ${Math.abs(gripMiss).toFixed(2)} blocks off the grip here: move the right hand closer to the chest's middle.`
     : "The left arm follows the sword by itself.";
   if (!on) { for (const id of ["rx", "ry", "rz", "px", "py", "pz"]) $(id).value = ""; return; }
-  const s = sample(selPart, time);
+  const s = sample(targets()[0] || selPart, time);
   ["rx", "ry", "rz"].forEach((id, i) => { if (document.activeElement !== $(id)) $(id).value = +s.rot[i].toFixed(2); });
   ["px", "py", "pz"].forEach((id, i) => { if (document.activeElement !== $(id)) $(id).value = +s.pos[i].toFixed(4); });
-  const k = keyAt(selPart, Math.round(time));
+  const k = keyAt(targets()[0] || selPart, Math.round(time));
   const ref = [...selKeys].map(findKey).find(Boolean) || k;
   if (ref) { easeSel.value = ref.ease; $("dir").value = ref.dir; }
 }
 
-function fieldChanged() {
-  if (!selPart) return;
+/** A field was typed in: it sets the first part, and the others change by as much. */
+function fieldChanged(id) {
+  const parts = targets();
+  if (!parts.length) return;
   pushUndo();
-  const rot = ["rx", "ry", "rz"].map(id => parseFloat($(id).value) || 0);
-  const pos = ["px", "py", "pz"].map(id => parseFloat($(id).value) || 0);
-  setKey(selPart, rot, pos);
+  const what = id[0] === "r" ? "rot" : "pos", i = "xyz".indexOf(id[1]);
+  const by = (parseFloat($(id).value) || 0) - sample(parts[0], time)[what][i];
+  for (const part of parts) {
+    const s = sample(part, time);
+    s[what][i] += by;
+    setKey(part, s.rot, s.pos);
+  }
   refreshAll();
 }
-for (const id of ["rx", "ry", "rz", "px", "py", "pz"]) $(id).addEventListener("change", fieldChanged);
+for (const id of ["rx", "ry", "rz", "px", "py", "pz"]) $(id).addEventListener("change", () => fieldChanged(id));
 
 function setEasing() {
   pushUndo();
-  let targets = [...selKeys].map(findKey).filter(Boolean);
-  if (!targets.length && selPart) {
-    const k = keyAt(selPart, Math.round(time));
-    if (k) targets = [k];
-  }
-  for (const k of targets) { k.ease = easeSel.value; k.dir = $("dir").value; }
+  let keys = [...selKeys].map(findKey).filter(Boolean);
+  if (!keys.length) keys = selParts.map(p => keyAt(p, Math.round(time))).filter(Boolean);
+  for (const k of keys) { k.ease = easeSel.value; k.dir = $("dir").value; }
   refreshAll();
 }
 easeSel.addEventListener("change", setEasing);
@@ -573,8 +670,7 @@ $("dir").addEventListener("change", setEasing);
 $("btnKey").onclick = () => {
   if (!selPart) return;
   pushUndo();
-  const s = sample(selPart, time);
-  setKey(selPart, s.rot, s.pos);
+  for (const part of targets()) { const s = sample(part, time); setKey(part, s.rot, s.pos); }
   refreshAll();
 };
 $("btnKeyAll").onclick = () => {
@@ -585,29 +681,30 @@ $("btnKeyAll").onclick = () => {
 $("btnDelKey").onclick = () => {
   if (!selPart) return;
   pushUndo();
-  anim.tracks[selPart] = anim.tracks[selPart].filter(k => k.t !== Math.round(time));
+  for (const part of targets()) anim.tracks[part] = anim.tracks[part].filter(k => k.t !== Math.round(time));
   refreshAll();
 };
 $("btnReset").onclick = () => {
   if (!selPart) return;
   pushUndo();
-  setKey(selPart, [0, 0, 0], [0, 0, 0]);
+  for (const part of targets()) setKey(part, [0, 0, 0], [0, 0, 0]);
   refreshAll();
 };
 
 function setMode(m) {
-  if (m === "translate" && selPart === "sword") { toast("The sword stays in the hand: rotate it, or move the right arm."); return; }
+  if (m === "translate" && targets().length === 1 && targets()[0] === "sword") { toast("The sword stays in the hand: rotate it, or move the right arm."); return; }
   gizmo.setMode(m);
   $("modeRot").classList.toggle("on", m === "rotate");
   $("modeMove").classList.toggle("on", m === "translate");
 }
 $("modeRot").onclick = () => setMode("rotate");
 $("modeMove").onclick = () => setMode("translate");
-$("space").onclick = () => {
-  const local = gizmo.space === "local";
-  gizmo.setSpace(local ? "world" : "local");
-  $("space").textContent = local ? "World" : "Local";
-};
+function toggleSpace() {
+  if (gizmoDragging) return;
+  gizmo.setSpace(gizmo.space === "local" ? "world" : "local");
+  refreshFields();
+}
+$("space").onclick = toggleSpace;
 
 // ---------------------------------------------------------- top bar ----
 function refreshTop() {
@@ -809,7 +906,7 @@ function drawTimeline() {
   // rows
   PARTS.forEach((p, i) => {
     const y = rowY(i);
-    tg.fillStyle = p.id === selPart ? "#2a3245" : (i % 2 ? "#222429" : "#1f2126");
+    tg.fillStyle = selParts.includes(p.id) ? "#2a3245" : (i % 2 ? "#222429" : "#1f2126");
     tg.fillRect(0, y, w, ROW_H);
   });
   // length region
@@ -863,7 +960,7 @@ function drawTimeline() {
   tg.fillStyle = "#1c1e23"; tg.fillRect(0, 0, LABEL_W, h);
   tg.font = "12px system-ui";
   PARTS.forEach((p, i) => {
-    tg.fillStyle = p.id === selPart ? "#ffffff" : "#c4c7ce";
+    tg.fillStyle = selParts.length > 1 && p.id === selPart ? "#e0a33a" : selParts.includes(p.id) ? "#ffffff" : "#c4c7ce";
     tg.fillText(p.name, 10, rowY(i) + ROW_H / 2);
   });
   tg.strokeStyle = "#33363f";
@@ -895,7 +992,7 @@ tl.addEventListener("pointerdown", e => {
   tl.setPointerCapture(e.pointerId);
   if (x < LABEL_W) {                     // part label
     const row = Math.floor((y - RULER_H) / ROW_H);
-    if (row >= 0 && row < PARTS.length) selectPart(PARTS[row].id);
+    if (row >= 0 && row < PARTS.length) selectPart(PARTS[row].id, e.shiftKey || e.ctrlKey || e.metaKey);
     return;
   }
   const hit = y >= RULER_H ? keyUnder(x, y) : null;
@@ -903,7 +1000,7 @@ tl.addEventListener("pointerdown", e => {
     const id = keyId(hit.part, hit.k);
     if (e.shiftKey || e.ctrlKey) { selKeys.has(id) ? selKeys.delete(id) : selKeys.add(id); }
     else if (!selKeys.has(id)) { selKeys.clear(); selKeys.add(id); }
-    if (selPart !== hit.part) selectPart(hit.part);
+    if (!selParts.includes(hit.part)) selectPart(hit.part, e.shiftKey || e.ctrlKey);
     drag = { kind: "keys", startT: Math.round(xTick(x)), moved: 0, undone: false,
              orig: [...selKeys].map(id => ({ id, key: findKey(id), part: id.split("@")[0], t: findKey(id).t })) };
     setTime(hit.k.t);
@@ -1043,6 +1140,7 @@ addEventListener("keydown", e => {
     case " ": e.preventDefault(); togglePlay(); break;
     case "r": case "R": setMode("rotate"); break;
     case "t": case "T": setMode("translate"); break;
+    case "g": case "G": toggleSpace(); break;
     case "ArrowLeft": setTime(Math.max(0, Math.round(time) - 1)); break;
     case "ArrowRight": setTime(Math.round(time) + 1); break;
     case "Home": setTime(0); break;
@@ -1097,7 +1195,7 @@ loadSwordSet().then(() => listAnims());
 refreshAll();
 resize();
 requestAnimationFrame(frame);
-window.__editor = { get anim() { return anim; }, bake, setTime, selectPart, setKey, refreshAll };
+window.__editor = { get anim() { return anim; }, bake, setTime, selectPart, setKey, refreshAll, joints, gizmo, pivot };
 </script>
 </body>
 </html>
