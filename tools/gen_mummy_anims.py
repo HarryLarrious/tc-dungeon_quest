@@ -33,6 +33,7 @@ import gen_mummy_model as M
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "src/generated/mummy.tc"
 PX = 1 / 16
+LIFT = 0.2               # the displays are this far above its feet, or the floor's edges would darken it (mummy.tc)
 PARTS = ["torso", "head", "arm_r", "arm_l", "leg_r", "leg_l", "strip"]
 
 
@@ -268,7 +269,7 @@ def lines(name):
             if part == "strip" and name != "lash": continue
             pos, Q = solve(p)[part]
             ax, an = axis_angle(TURN @ Q @ TURN)
-            pos = TURN @ pos
+            pos = TURN @ pos - [0, LIFT, 0]
             s = ",".join([str(k)] + [num(v, 3) for v in pos] + [num(v, 3) for v in ax] + [num(an, 1)])
             if last.get(k) != s: bits.append(s); last[k] = s
         if name == "lash" and last.get("s") != num(p["strip"], 2):

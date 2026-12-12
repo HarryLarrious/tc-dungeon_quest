@@ -47,6 +47,9 @@ function spawnMummy(spot: loc): num {
     line yaw = at.yaw;
     at.pitch = 0;
     line id = addEnemy("mummy", "Mummy", at, 240, 0.4, 2);
+    // its displays are a little above its feet (LIFT in gen_mummy_anims.py): a
+    // display takes its light from where it is, and the floor is dark inside
+    at.y = at.y + 0.2;
     line names: list[str] = ["torso", "head", "arm_r", "arm_l", "leg_r", "leg_l", "strip"];
     line parts: list[str] = [];
     repeat (line i to 7) {
@@ -71,9 +74,10 @@ function spawnMummy(spot: loc): num {
     select entitiesByUUID(global "enemyBar %var(id)");
     selectedEntity.teleport(at);
     selectedEntity.setDisplayBillboard(type="Vertical");
-    selectedEntity.setDisplayTranslation(0, 2.35, 0);
+    selectedEntity.setDisplayTranslation(0, 2.15, 0);
     selectedEntity.setDisplayTeleportDuration(3);
     select reset;
+    at.y = at.y - 0.2;
     line now = global "brainTick";
     global "mobYaw %var(id)" = yaw;
     global "mobHome %var(id)" = at;
@@ -492,6 +496,7 @@ function mummyStep(id: num, players: list[str]) {
         global "mobYaw %var(id)" = yaw;
         after.yaw = yaw;
         after.pitch = 0;
+        after.y = after.y + 0.2;
         line parts: list[str] = global "enemyParts %var(id)";
         select entitiesByUUID(parts);
         selectedEntity.teleport(after);
