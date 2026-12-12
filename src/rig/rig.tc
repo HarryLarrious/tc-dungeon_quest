@@ -364,6 +364,7 @@ function rigLoop() {
         if (rig.len() == 6) {
             line now: loc = default.location;
             watchSmithy(now);        // src/combat/upgrade.tc
+            global "playerAt %uuid" = now;      // for the enemies (src/enemies/brain.tc)
             line dx = now.x - last.x;
             line dz = now.z - last.z;
             line dist = num.root(dx * dx + dz * dz);
@@ -468,6 +469,7 @@ function rigLoop() {
                             }
                             startSwing = comboClip(clips, combo);
                             combo += 1;
+                            global "playerSwung %uuid" = global "brainTick";
                             sinceSwing = 0;
                         }
                     }

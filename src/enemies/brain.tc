@@ -1,0 +1,179 @@
+// What every enemy that fights shares: the loop that runs them, where the
+// players are, finding its way, and hitting players. What one kind does is in
+// its own file (src/enemies/mummy.tc).
+//
+// Positions come from the rig's loop (src/rig/rig.tc), which notes down where
+// its player is every tick and when they swing.
+
+declare global "brainKeeper": num;
+declare global "brainTick": num;               // ticks, counted by the loop below (2 at a time)
+declare global "playerAt %var(uuid)": loc;     // every player's place, kept by rigLoop
+declare global "playerSwung %var(uuid)": num;  // brainTick of their last swing
+declare global "playerSafe %var(uuid)": num;   // can't be hit before this brainTick
+declare global "playerSafe %uuid": num;
+declare global "joinedAt %uuid": loc;          // where a beaten player goes back to
+
+/** Run the enemies for as long as anyone is here: one process for the plot. */
+process runEnemies() {
+    global "brainKeeper" += 1;                 // a newer one takes over
+    line mine = global "brainKeeper";
+    clearMummies();
+    while (global "brainKeeper" == mine && game.playerCount > 0) {
+        global "brainTick" += 2;
+        line all = enemyList();
+        line players: list[str] = [];
+        if (all.len() > 0) {
+            select allPlayers;
+            players = game.selectionTargetUUIDs;
+            select reset;
+        }
+        for (line e of all) {
+            if (global "enemyKind %var(e)" == "mummy") {
+                mummyStep(e as num, players);
+            }
+        }
+        wait(2);
+    }
+}
+
+/** Is there nothing solid between two places? */
+function clearBetween(a: loc, b: loc): num {
+    line dx = b.x - a.x;
+    line dy = b.y - a.y;
+    line dz = b.z - a.z;
+    line far = num.root(dx * dx + dy * dy + dz * dz);
+    if (far < 0.5) {
+        return 1;
+    }
+    line from: loc = a;
+    from.yaw = num.atan2(-dx, dz);
+    from.pitch = num.atan2(-dy, num.root(dx * dx + dz * dz));
+    line hit = game.raycast(from, far, blockCollision="Solid blocks");
+    if (!var.isType(hit, type="Location")) {
+        return 1;
+    }
+    line end: loc = hit as loc;
+    line ex = end.x - a.x;
+    line ey = end.y - a.y;
+    line ez = end.z - a.z;
+    if (num.root(ex * ex + ey * ey + ez * ez) > far - 0.3) {
+        return 1;
+    }
+    return 0;
+}
+
+/** Height of the floor at (x, z) for something standing at height y, if it
+    could step there (up a block at most, down one and a half); -999 if not. */
+function floorAt(x: num, y: num, z: num): num {
+    line hit = game.raycast(loc(x, y + 1.3, z, 90, 0), 2.8, blockCollision="Solid blocks");
+    if (!var.isType(hit, type="Location")) {
+        return -999;
+    }
+    line at: loc = hit as loc;
+    if (at.y > y + 1.1 || at.y < y - 1.5) {
+        return -999;                           // in a wall, or over an edge
+    }
+    return at.y;
+}
+
+/** Move enemy `id` `far` blocks towards direction (dx, dz), round what is in
+    the way. Returns the direction it took (a yaw), or 999 if it is stuck. */
+function enemyWalk(id: num, dx: num, dz: num, far: num): num {
+    line at: loc = global "enemyAt %var(id)";
+    line want = num.atan2(-dx, dz);
+    line side = global "mobSide %var(id)";
+    line turns: list[num] = [0, 35, -35, 70, -70, 105, -105];
+    for (line t of turns) {
+        line yaw = want + (t as num) * side;
+        line sx = -1 * num.sin(yaw);
+        line sz = num.cos(yaw);
+        line ahead = floorAt(at.x + sx * (far + 0.45), at.y, at.z + sz * (far + 0.45));
+        if (ahead > -999) {
+            line here = floorAt(at.x + sx * far, at.y, at.z + sz * far);
+            if (here > -999) {
+                if (t as num < 0) {
+                    global "mobSide %var(id)" = -1 * side;     // keep going round that side
+                }
+                at.x = at.x + sx * far;
+                at.z = at.z + sz * far;
+                at.y = here;
+                global "enemyAt %var(id)" = at;
+                return wrap180(yaw);
+            }
+        }
+    }
+    return 999;
+}
+
+/** Push enemy `id` (dx, dz) if there is room. */
+function enemyShove(id: num, dx: num, dz: num) {
+    line at: loc = global "enemyAt %var(id)";
+    line here = floorAt(at.x + dx, at.y, at.z + dz);
+    if (here > -999) {
+        at.x = at.x + dx;
+        at.z = at.z + dz;
+        at.y = here;
+        global "enemyAt %var(id)" = at;
+    }
+}
+
+/** Turn `yaw` towards `want` by at most `most` degrees. */
+function turnTo(yaw: num, want: num, most: num): num {
+    return wrap180(yaw + num.clamp(wrap180(want - yaw), -1 * most, most));
+}
+
+// ---------------------------------------------------------- players get hurt
+
+/** Most health a player has: 100, and 5 for each point of stamina (a
+    placeholder, to be balanced with the rest). */
+function playerMaxHealth(): num {
+    return 100 + 5 * saved "stamina %uuid";
+}
+
+/** Set the player's most health from their stats. */
+function refreshHealth() {
+    default.setHealthAttribute(playerMaxHealth(), attr="Maximum health");
+}
+
+/** Hit the player this runs for. `push`: how hard they are thrown away from
+    `from`; negative pulls them to it. */
+process hurtPlayer(amount: num, from: loc, push: num) {
+    if (global "playerSafe %uuid" > global "brainTick") {
+        return;
+    }
+    global "playerSafe %uuid" = global "brainTick" + 8;
+    line left = default.health - amount;
+    if (left <= 0) {
+        fallPlayer();
+        return;
+    }
+    default.setCurrentHealth(left);
+    default.sendHurtAnimation(from);
+    default.playSound(snd("Player Hurt", num.random(0.9, 1.05, rounding="Decimal number"), 0.8));
+    line me: loc = default.location;
+    line dx = me.x - from.x;
+    line dz = me.z - from.z;
+    line far = num.max(0.3, num.root(dx * dx + dz * dz));
+    default.setVelocity(vec(dx / far * push, 0.18, dz / far * push));
+    updateHud();
+}
+
+/** The player is beaten: back to where they joined, healed. (A dungeon will
+    decide this for itself later.) */
+function fallPlayer() {
+    global "playerSafe %uuid" = global "brainTick" + 100;
+    default.sendTitle(s"<dark_red>You fell</dark_red>", s"<gray>Back to the town</gray>", 40, 5, 15);
+    default.playSound(snd("Player Death", 0.8, 0.8));
+    default.teleport(global "joinedAt %uuid" as loc);
+    default.heal();
+    wait(1);
+    updateHud();
+}
+
+/** Xp and coins for an enemy the player helped to beat. */
+process enemyReward(xp: num, coins: num) {
+    addCoins(coins);
+    gainXp(xp);
+    default.sendActionBar(txt.parseExpression("<aqua>+" + xp + " xp</aqua>  <gold>+" + coins + " coins</gold>", allowed="Full"));
+    default.playSound(snd("Experience Orb Pickup", 0.9, 0.6));
+}

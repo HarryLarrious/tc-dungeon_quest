@@ -134,6 +134,8 @@ playerevent command {
         balanceCommand();
     } else if (event.commandEquals("upgrade")) {
         openUpgradeMenu();
+    } else if (event.commandEquals("mummy", checkMode="Check beginning")) {
+        mummyCommand();
     } else if (event.commandEquals("dummy")) {
         dummyCommand();
     } else if (event.commandEquals("coins", checkMode="Check beginning")) {

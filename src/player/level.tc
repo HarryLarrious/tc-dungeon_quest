@@ -50,6 +50,7 @@ function resetLevel() {
 
 /** Redraw the stat items and the HUD. */
 function refreshPlayer() {
+    refreshHealth();
     showStats(saved "spell %uuid", saved "physical %uuid", saved "stamina %uuid", saved "points %uuid");
     updateHud();
 }

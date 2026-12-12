@@ -27,13 +27,18 @@ playerevent join {
     // plot empties, so a new URL set there would wait until then.
     global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/5a183d8acd392efb969394fd22e9998c4c7ffaaa/resourcepack.zip";
     default.sendResourcePack(global "packUrl" as str);
+    global "joinedAt %uuid" = default.location;
+    global "playerSafe %uuid" = 0;
     initLevel();
+    refreshHealth();
+    default.heal();
     refreshPlayer();
     // the player model: a rig riding the player, whose body is hidden
     equipRig();
     if (game.playerCount <= 1 || enemyList().len() == 0) {
         start keepDummies();        // fresh ones whenever the plot was empty
         start runSmith();
+        start runEnemies();
     }
     global "smithMenu %uuid" = 0;
     global "inSmithy %uuid" = 1;        // (joining in there doesn't open the menu)

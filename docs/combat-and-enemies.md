@@ -46,11 +46,48 @@ the player looks.
 
 All of these are in `src/combat/weapons.tc`.
 
+## Dungeons
+
+Rules for every dungeon:
+
+- Linear: one room leads to the next, no branches.
+- 5 to 8 rooms, not counting the spawn room and the boss room.
+- About 7 minutes to clear, with a 10 minute timer.
+
+**First dungeon: an Egyptian tomb.** Mummies, creatures of sand and the like.
+
+Enemies are simple player characters, like the blacksmith: a head, body, arms and
+legs with a painted skin.
+
+## Player health (built)
+
+100, and 5 more for each stat point in stamina (a placeholder). An enemy's hit hurts,
+throws the player back and can't be followed by another for 0.4 seconds. A player who
+falls goes back to where they joined, healed, until dungeons decide that.
+
 ## Enemies
 
 **Built:** a list of enemies with health, size, a bar and damage numbers
 (`src/enemies/enemies.tc`), and the training dummy on top of it. An enemy is not a
 Minecraft mob: it is a set of displays that plot code moves.
+
+### Mummy (built)
+
+`src/enemies/mummy.tc`, model `tools/gen_mummy_model.py`, clips `tools/gen_mummy_anims.py`.
+240 health, 18 xp and 2 to 5 coins to everyone who hit it. It climbs out of the ground,
+shambles about until it notices someone, rasps (waking mummies within 10 blocks) and runs
+at them. Its eyes turn from teal to orange while it winds up.
+
+| Attack | When | Wind-up | Damage |
+|---|---|---|---|
+| Claw | up close; likelier just after a swing at it | 1 s, then a second rake | 10 + 10 |
+| Slam | up close; likelier if you look away | 1.6 s | 24 |
+| Lash | 3 to 6 blocks away | 1.4 s | 8, and pulls you in |
+
+- Two at most attack one player; the others circle.
+- One time in four it hops back from a swing it sees coming.
+- 35% of its health in a short time staggers it; not again for 5.5 seconds.
+- Below a third of its health it hardly waits between attacks.
 
 **Each enemy, when we get to it:**
 
@@ -78,11 +115,12 @@ what it does:
 
 - How player stats scale, and what stamina gives in health.
 - What else sets a weapon's points besides rarity and level.
-- Player health, being hit, dodging and dying (players take no damage yet).
+- Dodging, healing, and what happens when a player falls in a dungeon.
 - Spells.
 
 ## Testing commands
 
+- `@mummy [how many]`: raise mummies 7 blocks in front of you; `@mummy clear` removes them
 - `@weapon [kind] [rarity] [level]`: roll a weapon
 - `@upgrade`: open the blacksmith's upgrade menu anywhere (it opens by itself when you walk into the smithy)
 - `@balance`: each weapon's combo damage per second without stats, and one hit on the first dummy

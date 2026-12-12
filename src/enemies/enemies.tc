@@ -105,6 +105,8 @@ function hurtEnemy(id: num, amount: num, dx: num, dz: num) {
     start damageNumber(at + vec(num.randomd(-0.5, 0.5), global "enemyHeight %var(id)" * 0.75, num.randomd(-0.5, 0.5)), amount);
     if (global "enemyKind %var(id)" == "dummy") {
         dummyHit(id, amount, dx, dz);
+    } else if (global "enemyKind %var(id)" == "mummy") {
+        mummyHurt(id, amount, dx, dz);
     } else {
         drawEnemyBar(id, "");
     }
