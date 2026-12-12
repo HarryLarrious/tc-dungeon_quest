@@ -31,7 +31,7 @@ playerevent join {
     // the player model: a rig riding the player, whose body is hidden
     equipRig();
     if (game.playerCount <= 1 || enemyList().len() == 0) {
-        spawnDummy();       // a fresh one whenever the plot was empty
+        start keepDummies();        // fresh ones whenever the plot was empty
     }
     rigLoop();
 }

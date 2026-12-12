@@ -1,35 +1,65 @@
-// The training dummy: an enemy that stands still and can't die, for testing
-// weapons. It rocks when it is hit, refills when its health runs out, and
+// The training dummies: enemies that stand still and can't die, for testing
+// weapons. One rocks when it is hit, refills when its health runs out, and
 // shows the damage per second it is taking (over the hits since the first one
-// of a run; a pause of 3 seconds ends the run).
+// of a run; a pause of 3 seconds ends the run). Three stand in the training
+// yard, each counting by itself.
 //
-// Its model is dq:dummy (tools/gen_dummy.py), one display with its pivot on
+// Their model is dq:dummy (tools/gen_dummy.py), one display with its pivot on
 // the ground, built at half size.
 //
-//   @dummy   move it to where you stand
+//   @dummy   put an extra one where you stand (again: it moves there)
 
-declare saved "dummyAt": loc;
-declare global "dummyId": num;
-declare global "dummyRock": num;       // counts the hits: a newer one takes over the rocking
-declare global "dummyHits": num;
-declare global "dummyTotal": num;      // damage since the first hit of the run
-declare global "dummyFirst": num;
-declare global "dummyLast": num;
+declare global "dummyExtra": num;              // id of @dummy's
+declare global "dummyKeeper": num;
+declare global "dummyRock %var(id)": num;      // counts the hits: a newer one takes over the rocking
+declare global "dummyHits %var(id)": num;
+declare global "dummyTotal %var(id)": num;     // damage since the first hit of the run
+declare global "dummyFirst %var(id)": num;
+declare global "dummyLast %var(id)": num;
 
-/** Where the dummy stands. */
-function dummySpot(): loc {
-    if (var.isType(saved "dummyAt", type="Location")) {
-        return saved "dummyAt" as loc;
-    }
-    return loc(127.82, 72, 145.63, 0, -53);
+/** Where the dummies stand: the north side of the yard, facing the ring. */
+function dummySpots(): list[loc] {
+    return [loc(141.5, 75, 207.5, 0, 0), loc(144.5, 74.94, 207.5, 0, 0), loc(147.5, 75, 207.5, 0, 0)];
 }
 
-/** Put up the dummy, taking down the old one. */
-function spawnDummy() {
-    if (global "dummyId" > 0) {
-        removeEnemy(global "dummyId");
+/** Keep the yard's dummies up while anyone is here. Nothing can be spawned in
+    a chunk that isn't loaded, and the yard isn't when you join, so each one
+    goes up once its chunk is; one whose displays are gone for two checks in a
+    row (a chunk brings its own back a moment after it loads) is put up anew. */
+process keepDummies() {
+    global "dummyKeeper" += 1;                 // a newer keeper takes over
+    line mine = global "dummyKeeper";
+    for (line e of enemyList()) {
+        if (global "enemyKind %var(e)" == "dummy") {
+            removeEnemy(e as num);
+        }
     }
-    line at: loc = dummySpot();
+    global "dummyExtra" = 0;
+    line ids: list[num] = [0, 0, 0];
+    line misses: list[num] = [1, 1, 1];
+    while (global "dummyKeeper" == mine && game.playerCount > 0) {
+        repeat (line i to 3) {
+            line spot: loc = dummySpots()[i] as loc;
+            if (game.chunkIsLoaded(spot)) {
+                if (ids[i] as num > 0 && enemyIsUp(ids[i] as num) > 0) {
+                    misses[i] = 0;
+                } else {
+                    misses[i] = (misses[i] as num) + 1;
+                }
+                if (misses[i] as num >= 2) {
+                    removeEnemy(ids[i] as num);
+                    ids[i] = spawnDummy(spot);
+                    misses[i] = 0;
+                }
+            }
+        }
+        wait(20);
+    }
+}
+
+/** Put up a dummy. Returns its enemy id. */
+function spawnDummy(spot: loc): num {
+    line at: loc = spot;
     line yaw = at.yaw;
     at.pitch = 0;
     at.yaw = 0;
@@ -43,30 +73,30 @@ function spawnDummy() {
     line parts: list[str] = [];
     parts.append(lastEntity.uuid);
     global "enemyParts %var(id)" = parts;
-    global "dummyId" = id;
-    global "dummyHits" = 0;
+    global "dummyHits %var(id)" = 0;
+    return id;
 }
 
 /** The dummy was hit for `amount` by someone (dx, dz) away from it. */
 function dummyHit(id: num, amount: num, dx: num, dz: num) {
     line now = game.timestamp;
-    if (global "dummyHits" == 0 || now - global "dummyLast" > 3) {
-        global "dummyHits" = 0;
-        global "dummyTotal" = 0;
-        global "dummyFirst" = now;
+    if (global "dummyHits %var(id)" == 0 || now - global "dummyLast %var(id)" > 3) {
+        global "dummyHits %var(id)" = 0;
+        global "dummyTotal %var(id)" = 0;
+        global "dummyFirst %var(id)" = now;
         global "enemyHp %var(id)" = global "enemyMax %var(id)" - amount;
     } else {
-        global "dummyTotal" += amount;       // the first hit starts the clock, it took no time
+        global "dummyTotal %var(id)" += amount;       // the first hit starts the clock, it took no time
     }
-    global "dummyHits" += 1;
-    global "dummyLast" = now;
+    global "dummyHits %var(id)" += 1;
+    global "dummyLast %var(id)" = now;
     if (global "enemyHp %var(id)" <= 0) {
         global "enemyHp %var(id)" = global "enemyMax %var(id)";
     }
     line note: str = "<yellow>" + fmtNum(amount) + " damage";
-    line span = now - global "dummyFirst";
+    line span = now - global "dummyFirst %var(id)";
     if (span > 0.2) {
-        note = note + " <gray>-</gray> " + num.round(global "dummyTotal" / span) + " per second";
+        note = note + " <gray>-</gray> " + num.round(global "dummyTotal %var(id)" / span) + " per second";
     }
     drawEnemyBar(id, note);
     allPlayers.playSound(snd("Armor Stand Hit"), global "enemyAt %var(id)");
@@ -75,14 +105,14 @@ function dummyHit(id: num, amount: num, dx: num, dz: num) {
 
 /** Rock the dummy away from the hit and back. */
 process rockDummy(id: num, dx: num, dz: num) {
-    global "dummyRock" += 1;
-    line mine = global "dummyRock";
+    global "dummyRock %var(id)" += 1;
+    line mine = global "dummyRock %var(id)";
     line far = num.max(0.1, num.root(dx * dx + dz * dz));
     line parts: list[str] = global "enemyParts %var(id)";
     line angles: list[num] = [17, -9, 5, 0];
     line ticks: list[num] = [2, 4, 4, 4];
     repeat (line i to 4) {
-        if (global "dummyRock" != mine) {
+        if (global "dummyRock %var(id)" != mine) {
             return;
         }
         line angle = angles[i] as num;
@@ -104,7 +134,9 @@ process rockDummy(id: num, dx: num, dz: num) {
 
 /** Body of @dummy. */
 function dummyCommand() {
-    saved "dummyAt" = default.location;
-    spawnDummy();
-    default.sendMessage(s"<aqua>dummy moved here</aqua>");
+    if (global "dummyExtra" > 0) {
+        removeEnemy(global "dummyExtra");
+    }
+    global "dummyExtra" = spawnDummy(default.location);
+    default.sendMessage(s"<aqua>extra dummy put here</aqua>");
 }

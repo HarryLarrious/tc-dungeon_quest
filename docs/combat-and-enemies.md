@@ -85,6 +85,6 @@ what it does:
 
 - `@weapon [kind] [rarity] [level]`: roll a weapon
 - `@upgrade`: open the upgrade menu for the weapon in hand (same as right-click)
-- `@balance`: each weapon's combo damage per second without stats, and one hit on the dummy
-- `@dummy`: move the dummy to where you stand
+- `@balance`: each weapon's combo damage per second without stats, and one hit on the first dummy
+- `@dummy`: put an extra dummy where you stand (the three in the training yard stay)
 - `@levelreset`: back to level 1 with no stats (coins stay)

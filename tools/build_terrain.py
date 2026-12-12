@@ -2239,7 +2239,7 @@ build_bridge()
 
 # -------------------------------------------------------------- training yard
 # Worn ground, a fenced sparring ring open to the west (where the path comes
-# in), a row of straw dummies, an archery line of targets backed by hay, a
+# in), a row of straw on the ground where the training dummies stand, an archery line of targets backed by hay, a
 # weapon rack with grindstone and anvil, a campfire with log seats, lantern
 # posts at the entrance and a banner. Every piece sits on the levelled ground.
 def build_training_yard(cx, cz, g):
@@ -2291,15 +2291,11 @@ def build_training_yard(cx, cz, g):
             put(x, gy + 2, z, B("spruce_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
             put(x, gy + 3, z, B("lantern|hanging=false,waterlogged=false"))
 
-    # straw dummies in a row on the north side, facing the ring
+    # north side: the training dummies stand here, put up by the plot's code
+    # (src/enemies/dummy.tc), so only the ground in front of them is built
     for dx in (-3, 0, 3):
         x, z = cx + dx, cz - 7
         gy = height[z * W + x]
-        put(x, gy + 1, z, B("oak_fence|north=false,south=false,east=false,west=false,waterlogged=false"))
-        put(x, gy + 2, z, B("hay_block|axis=y"))
-        put(x - 1, gy + 2, z, B("stripped_spruce_log|axis=x"))   # arms
-        put(x + 1, gy + 2, z, B("stripped_spruce_log|axis=x"))
-        put(x, gy + 3, z, B("carved_pumpkin|facing=south"))
         put(x, gy, z + 1, B("hay_block|axis=x") if dx == 0 else B("coarse_dirt"))   # straw knocked loose
 
     # archery line on the south side: targets on posts, hay stacked behind

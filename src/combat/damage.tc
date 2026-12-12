@@ -11,7 +11,7 @@
 // its "out" marker and the glide to the next: retiming one in the editor
 // rebalances it by itself.
 //
-//   @balance   compare the weapons, and hit the dummy once
+//   @balance   compare the weapons, and hit the first dummy once
 
 /** Damage per second of any weapon without any stats. */
 function weaponDps(): num {
@@ -71,7 +71,7 @@ function swingHit(ticks: num) {
 }
 
 /** Body of @balance: what each weapon would do in a full combo without stats,
-    from its clips, and one hit on the dummy to see one land. */
+    from its clips, and one hit on the first dummy to see one land. */
 function balanceCommand() {
     for (line k of weaponKinds()) {
         line kind: str = k as str;
@@ -90,5 +90,7 @@ function balanceCommand() {
         line each = num.round(total * 20 / ticks);
         default.sendMessage(txt.parseExpression("<white>" + kind + "</white> <gray>hits" + hits + " in " + ticks + " ticks:</gray> <yellow>" + each + " per second", allowed="Full"));
     }
-    hurtEnemy(global "dummyId", swingDamage(default.mainHandItem, 20), 1, 1);
+    if (enemyList().len() > 0) {
+        hurtEnemy(enemyList()[1] as num, swingDamage(default.mainHandItem, 20), 1, 1);
+    }
 }

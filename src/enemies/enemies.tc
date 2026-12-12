@@ -47,6 +47,14 @@ function addEnemy(kind: str, name: str, at: loc, hp: num, radius: num, height: n
     return id;
 }
 
+/** Are the enemy's displays there? */
+function enemyIsUp(id: num): num {
+    select entitiesByUUID(global "enemyBar %var(id)");
+    line found = game.selectionSize;
+    select reset;
+    return found;
+}
+
 /** Take an enemy off the plot. */
 function removeEnemy(id: num) {
     line all = enemyList();
