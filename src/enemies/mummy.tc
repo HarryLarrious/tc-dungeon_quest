@@ -64,6 +64,9 @@ function spawnMummy(spot: loc): num {
         parts.append(lastEntity.uuid);
     }
     global "enemyParts %var(id)" = parts;
+    select entitiesByUUID(parts);
+    selectedEntity.setRotation(0, yaw);
+    select reset;
     // its bar goes where it goes: it stands at its feet too, drawn higher up
     select entitiesByUUID(global "enemyBar %var(id)");
     selectedEntity.teleport(at);

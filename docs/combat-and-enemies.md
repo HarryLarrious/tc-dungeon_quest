@@ -62,7 +62,8 @@ legs with a painted skin.
 ## Player health (built)
 
 100, and 5 more for each stat point in stamina (a placeholder). An enemy's hit hurts,
-throws the player back and can't be followed by another for 0.4 seconds. A player who
+throws the player back and can't be followed by another for 0.4 seconds. After 6 seconds without a hit, 4% comes
+back each second. A player who
 falls goes back to where they joined, healed, until dungeons decide that.
 
 ## Enemies

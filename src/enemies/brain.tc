@@ -11,6 +11,7 @@ declare global "playerAt %var(uuid)": loc;     // every player's place, kept by 
 declare global "playerSwung %var(uuid)": num;  // brainTick of their last swing
 declare global "playerSafe %var(uuid)": num;   // can't be hit before this brainTick
 declare global "playerSafe %uuid": num;
+declare global "playerHealAt %uuid": num;
 declare global "joinedAt %uuid": loc;          // where a beaten player goes back to
 
 /** Run the enemies for as long as anyone is here: one process for the plot. */
@@ -63,17 +64,19 @@ function clearBetween(a: loc, b: loc): num {
 }
 
 /** Height of the floor at (x, z) for something standing at height y, if it
-    could step there (up a block at most, down one and a half); -999 if not. */
+    could step there (up a block at most, down nearly one and a half); -999 if
+    not. (A ray that hits nothing ends at its far end.) */
 function floorAt(x: num, y: num, z: num): num {
     line hit = game.raycast(loc(x, y + 1.3, z, 90, 0), 2.8, blockCollision="Solid blocks");
     if (!var.isType(hit, type="Location")) {
         return -999;
     }
     line at: loc = hit as loc;
-    if (at.y > y + 1.1 || at.y < y - 1.5) {
+    if (at.y > y + 1.1 || at.y < y - 1.4) {
         return -999;                           // in a wall, or over an edge
     }
-    return at.y;
+    // the ray ends a hair inside the block, where it is dark: back on top
+    return num.round(at.y * 16) / 16;
 }
 
 /** Move enemy `id` `far` blocks towards direction (dx, dz), round what is in
@@ -130,9 +133,22 @@ function playerMaxHealth(): num {
     return 100 + 5 * saved "stamina %uuid";
 }
 
-/** Set the player's most health from their stats. */
+/** Set the player's most health from their stats. They only heal by healSlowly. */
 function refreshHealth() {
+    default.setFoodLevel(17);          // below 18 Minecraft heals nobody by itself
     default.setHealthAttribute(playerMaxHealth(), attr="Maximum health");
+}
+
+/** Called every tick: after 6 seconds without being hit a player gets back 4%
+    of their health a second. */
+function healSlowly() {
+    line now = global "brainTick";
+    if (now >= global "playerHealAt %uuid") {
+        global "playerHealAt %uuid" = now + 20;
+        if (default.health < default.maxHealth) {
+            default.heal(default.maxHealth * 0.04);
+        }
+    }
 }
 
 /** Hit the player this runs for. `push`: how hard they are thrown away from
@@ -142,6 +158,7 @@ process hurtPlayer(amount: num, from: loc, push: num) {
         return;
     }
     global "playerSafe %uuid" = global "brainTick" + 8;
+    global "playerHealAt %uuid" = global "brainTick" + 120;
     line left = default.health - amount;
     if (left <= 0) {
         fallPlayer();

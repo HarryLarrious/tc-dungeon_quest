@@ -29,6 +29,7 @@ playerevent join {
     default.sendResourcePack(global "packUrl" as str);
     global "joinedAt %uuid" = default.location;
     global "playerSafe %uuid" = 0;
+    global "playerHealAt %uuid" = 0;
     initLevel();
     refreshHealth();
     default.heal();
