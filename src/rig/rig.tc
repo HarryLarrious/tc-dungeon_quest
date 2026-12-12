@@ -351,6 +351,8 @@ function rigLoop() {
     line ovWait = 0;
     line ovEnded = 0;
     line ovOut = 1;                  // frame from which the next swing may follow
+    line ovHit = 0;                  // frame at which a swing lands (src/combat/damage.tc)
+    line ovTime = 0;                 // ticks it takes in a combo
     line ovGlide = 0;                // ticks to glide into the first frame of a chained swing
     line ovJoin: list[str] = [];     // frames on the way into a chained swing
     line ovJoinAt = 1;               // the next of them to show
@@ -371,7 +373,9 @@ function rigLoop() {
             amount = amount + (num.min(dist * 4, 1) - amount) * 0.4;
 
             // body: face the way the player moves
-            if (dist > 0.04) {
+            if (swinging == 1) {
+                bodyTarget = now.yaw;      // a swing goes where the player looks
+            } else if (dist > 0.04) {
                 bodyTarget = num.atan2(-dx, dz);
             }
             bodyVel = bodyVel + 0.1225 * wrap180(bodyTarget - bodyYaw) - 0.7 * bodyVel;   // spring, w = 0.35/tick
@@ -507,6 +511,8 @@ function rigLoop() {
                             ovBlend = 0;
                         }
                         ovOut = num.parse(ovMeta[4] as str);
+                        ovHit = num.parse(ovMeta[5] as str);
+                        ovTime = (ovOut - num.parse(ovMeta[3] as str)) * ovStep + comboGlide();
                         ovGlide = 0;
                         if (chained == 1) {
                             ovFrame = num.parse(ovMeta[3] as str) + 1;   // its "in" marker
@@ -598,6 +604,9 @@ function rigLoop() {
                             ovWait = 1;
                         } else {
                             applyAnimFrame(rig, ovFrames[ovFrame + 1] as str, ovTicks, lookHead);
+                            if (swinging == 1 && ovFrame == ovHit + 1) {
+                                swingHit(ovTime);
+                            }
                             ovFrame += 1;
                             if (ovFrame >= ovFrames.len()) {
                                 if (ovLoop == 1) {

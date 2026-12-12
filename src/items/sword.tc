@@ -1,24 +1,12 @@
 // The sword. Two models (resourcepack/, made by tools/gen_weapons.py):
 //
-//   dq:sword        the item the player carries: an iron sword (so it hits
-//                   like one) that shows the 3D sword in the inventory and on
+//   dq:sword        the item the player carries: an iron sword
+//                   (src/combat/weapons.tc) that shows the 3D sword in the inventory and on
 //                   the ground, and nothing in the player's hand.
 //   dq:sword_held   the same sword on a display riding with the player's rig,
 //                   held in its right hand (see src/rig/rig.tc).
 
-/** The sword item. */
-function swordItem(): item {
-    return item("iron_sword").setModel("dq:sword").setName(s"<white>Sword</white>");
-}
-
 /** The item on the rig's sword display. */
 function swordHeldItem(): item {
     return item("iron_sword").setModel("dq:sword_held");
-}
-
-/** Give the player a sword unless they already carry one. */
-function giveSword() {
-    if (!default.hasItem(swordItem())) {
-        default.giveItems(swordItem());
-    }
 }

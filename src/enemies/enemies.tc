@@ -1,0 +1,124 @@
+// Enemies: not Minecraft mobs but custom models made of displays, with their
+// own health. This file keeps the list of them and what they all share:
+// health, the bar over their head, damage numbers. What one looks like and
+// does is in a file of its own (src/enemies/dummy.tc).
+
+declare global "enemies": list[num];
+declare global "enemyNext": num;
+declare global "enemyKind %var(id)": str;
+declare global "enemyName %var(id)": str;
+declare global "enemyAt %var(id)": loc;         // its feet
+declare global "enemyRadius %var(id)": num;
+declare global "enemyHeight %var(id)": num;
+declare global "enemyHp %var(id)": num;
+declare global "enemyMax %var(id)": num;
+declare global "enemyParts %var(id)": list[str]; // its displays
+declare global "enemyBar %var(id)": str;         // the text over its head
+
+/** Ids of the enemies there are. */
+function enemyList(): list[num] {
+    if (var.isType(global "enemies", type="List")) {
+        return global "enemies" as list[num];
+    }
+    return [];
+}
+
+/** Add an enemy to the list, without a model (the caller adds its displays
+    to "enemyParts"). Returns its id. */
+function addEnemy(kind: str, name: str, at: loc, hp: num, radius: num, height: num): num {
+    global "enemyNext" += 1;
+    line id: num = global "enemyNext";
+    global "enemyKind %var(id)" = kind;
+    global "enemyName %var(id)" = name;
+    global "enemyAt %var(id)" = at;
+    global "enemyRadius %var(id)" = radius;
+    global "enemyHeight %var(id)" = height;
+    global "enemyHp %var(id)" = hp;
+    global "enemyMax %var(id)" = hp;
+    global "enemyParts %var(id)" = [];
+    game.spawnTextDisplay(at + vec(0, height + 0.45, 0), s" ");
+    lastEntity.setDisplayBillboard(type="Center");
+    lastEntity.setTextDisplayBackground("#000000", 0);
+    global "enemyBar %var(id)" = lastEntity.uuid;
+    line all = enemyList();
+    all.append(id);
+    global "enemies" = all;
+    drawEnemyBar(id, "");
+    return id;
+}
+
+/** Take an enemy off the plot. */
+function removeEnemy(id: num) {
+    line all = enemyList();
+    line left: list[num] = [];
+    for (line e of all) {
+        if ((e as num) != id) {
+            left.append(e as num);
+        }
+    }
+    if (left.len() == all.len()) {
+        return;
+    }
+    global "enemies" = left;
+    line parts: list[str] = global "enemyParts %var(id)";
+    parts.append(global "enemyBar %var(id)");
+    select entitiesByUUID(parts);
+    selectedEntity.remove();
+    select reset;
+}
+
+/** Name, health bar and, under them, `note` (MiniMessage, "" for none). */
+function drawEnemyBar(id: num, note: str) {
+    line hp = num.max(0, num.round(global "enemyHp %var(id)", mode="Ceiling"));
+    line most = global "enemyMax %var(id)";
+    line full = num.round(20 * hp / most, mode="Ceiling");
+    line bar: str = "<red>";
+    repeat (line i to 20) {
+        if (i == full + 1) {
+            bar = bar + "<dark_gray>";
+        }
+        bar = bar + "|";
+    }
+    line name: str = global "enemyName %var(id)";
+    line raw: str = "<white>" + name + "<newline>" + bar + "<reset> <gray>" + fmtNum(hp) + " / " + fmtNum(most);
+    if (note != "") {
+        raw = raw + "<newline>" + note;
+    }
+    line shown: txt = txt.parseExpression(raw, allowed="Full");
+    select entitiesByUUID(global "enemyBar %var(id)");
+    selectedEntity.setTextDisplayText(shown);
+    select reset;
+}
+
+/** Hit an enemy for `amount`, from the direction (dx, dz) points away from. */
+function hurtEnemy(id: num, amount: num, dx: num, dz: num) {
+    global "enemyHp %var(id)" -= amount;
+    line at: loc = global "enemyAt %var(id)";
+    start damageNumber(at + vec(num.randomd(-0.5, 0.5), global "enemyHeight %var(id)" * 0.75, num.randomd(-0.5, 0.5)), amount);
+    if (global "enemyKind %var(id)" == "dummy") {
+        dummyHit(id, amount, dx, dz);
+    } else {
+        drawEnemyBar(id, "");
+    }
+}
+
+/** A damage number that rises and goes away. */
+process damageNumber(at: loc, amount: num) {
+    line shown: txt = txt.parseExpression("<#FFD54A><b>" + fmtNum(amount), allowed="Full");
+    game.spawnTextDisplay(at, shown);
+    line uuid: str = lastEntity.uuid;
+    lastEntity.setDisplayBillboard(type="Center");
+    lastEntity.setTextDisplayBackground("#000000", 0);
+    lastEntity.setTextDisplaySeeThrough(seeThrough="Enable");
+    lastEntity.setDisplayScale(vec(1.3, 1.3, 1.3));
+    wait(2);      // the client must have it before it can glide
+    select entitiesByUUID(uuid);
+    selectedEntity.setDisplayInterpolation(14, 0);
+    selectedEntity.setDisplayTranslation(0, 0.9, 0);
+    selectedEntity.setDisplayScale(vec(0.7, 0.7, 0.7));
+    select reset;
+    wait(14);
+    select entitiesByUUID(uuid);
+    selectedEntity.remove();
+    select reset;
+}

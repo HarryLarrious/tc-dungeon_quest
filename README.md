@@ -1,5 +1,7 @@
 # tc-dungeon_quest
 
+How combat, weapon stats and enemies work: [docs/combat-and-enemies.md](docs/combat-and-enemies.md).
+
 DiamondFire dungeon-quest plot written in [Terracotta](https://github.com/Owlfroggy/terracotta)
 (1.0.0-beta syntax, compiled with the VS Code extension `owlfroggy.terracotta`).
 

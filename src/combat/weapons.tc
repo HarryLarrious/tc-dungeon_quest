@@ -1,0 +1,213 @@
+// Weapon stats: every weapon is rolled when it drops. The numbers live in the
+// item's custom tags and its name and lore are written from them.
+//
+//   kind       "sword", "dagger", "greatsword" or "scythe" (model dq:<kind>)
+//   rarity     1 common .. 5 legendary
+//   level      level of the enemy it dropped from
+//   spell  physical  stamina     its stats, upgrades included
+//   upgrades   bonus points left to spend
+//
+// How a weapon is rolled:
+//   1. rarity and level give it weaponPoints() points
+//   2. each point goes to one of the three stats at random, by statWeights()
+//      of its kind: a dagger leans to spell and physical power, but could in
+//      theory put everything in stamina
+//   3. its level gives it upgradeCount() bonus points, and its rarity what
+//      each of them is worth (upgradeValue). The player spends them on the
+//      stats they like (src/combat/upgrade.tc)
+//
+//   @weapon [kind] [rarity] [level]   roll one (testing). In any order;
+//                                     what is left out is random, and the
+//                                     level is the player's
+
+/** The weapon kinds. */
+function weaponKinds(): list[str] {
+    return ["sword", "dagger", "greatsword", "scythe"];
+}
+
+/** Chance in percent of each point going to spell power, physical power and stamina. */
+function statWeights(kind: str): list[num] {
+    if (kind == "sword") {
+        return [20, 60, 20];
+    }
+    if (kind == "greatsword") {
+        return [20, 20, 60];
+    }
+    return [42, 42, 16];      // dagger and scythe
+}
+
+function rarityNames(): list[str] {
+    return ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
+}
+
+function rarityColours(): list[str] {
+    return ["white", "green", "#5599FF", "#B45CFF", "#FFAA00"];
+}
+
+/** A random rarity for a drop. */
+function rollRarity(): num {
+    line roll = num.random(1, 100);
+    if (roll <= 55) {
+        return 1;
+    }
+    if (roll <= 80) {
+        return 2;
+    }
+    if (roll <= 93) {
+        return 3;
+    }
+    if (roll <= 99) {
+        return 4;
+    }
+    return 5;
+}
+
+/** Points a weapon gets to spread over its stats. */
+function weaponPoints(rarity: num, level: num): num {
+    line by: list[num] = [1, 1.25, 1.5, 2, 2.5];
+    return num.floor((5 + 2 * level) * (by[rarity] as num));
+}
+
+/** Bonus points a weapon comes with. */
+function upgradeCount(level: num): num {
+    return 1 + num.floor(level / 3);
+}
+
+/** What one bonus point adds to a stat. */
+function upgradeValue(rarity: num): num {
+    return rarity;
+}
+
+/** Number tag `name` of an item, 0 without it. */
+function itemNum(it: item, name: str): num {
+    if (it.hasTag(name)) {
+        return it.getTag(name) as num;
+    }
+    return 0;
+}
+
+/** Kind of a rolled weapon, "" for any other item. */
+function weaponKind(it: item): str {
+    if (it.hasTag("kind")) {
+        return it.getTag("kind") as str;
+    }
+    return "";
+}
+
+/** A new weapon with random stats. */
+function rollWeapon(kind: str, rarity: num, level: num): item {
+    line weights = statWeights(kind);
+    line spell = 0;
+    line physical = 0;
+    line stamina = 0;
+    repeat (weaponPoints(rarity, level)) {
+        line roll = num.random(1, 100);
+        if (roll <= (weights[1] as num)) {
+            spell += 1;
+        } else if (roll <= (weights[1] as num) + (weights[2] as num)) {
+            physical += 1;
+        } else {
+            stamina += 1;
+        }
+    }
+    line it: item = item("iron_sword").setModel("dq:" + kind);
+    it = it.clearAttributes();      // the iron sword's own damage isn't used
+    it = it.setTag("kind", kind);
+    it = it.setTag("rarity", rarity);
+    it = it.setTag("level", level);
+    it = it.setTag("spell", spell);
+    it = it.setTag("physical", physical);
+    it = it.setTag("stamina", stamina);
+    it = it.setTag("upgrades", upgradeCount(level));
+    return describeWeapon(it);
+}
+
+/** A random weapon dropped by an enemy of `level`. */
+function rollDrop(level: num): item {
+    line kinds = weaponKinds();
+    return rollWeapon(kinds[num.random(1, kinds.len())] as str, rollRarity(), level);
+}
+
+/** "Rare Scythe", coloured by rarity (MiniMessage). */
+function weaponName(it: item): str {
+    line names: list[str] = ["Sword", "Dagger", "Greatsword", "Scythe"];
+    line rarity = itemNum(it, "rarity");
+    line colour: str = rarityColours()[rarity] as str;
+    line label: str = rarityNames()[rarity] as str;
+    line kind: str = names[weaponKinds().find(weaponKind(it))] as str;
+    return "<!i><" + colour + ">" + label + " " + kind;
+}
+
+/** Write a weapon's name and lore from its tags. */
+function describeWeapon(it: item): item {
+    line left = itemNum(it, "upgrades");
+    line out: item = it.setName(txt.parseExpression(weaponName(it), allowed="Full"));
+    line upgrades: str = "<!i><dark_gray>No upgrades left";
+    if (left > 0) {
+        upgrades = "<!i><gold>" + left + " upgrade points</gold> <gray>(+" + upgradeValue(itemNum(it, "rarity")) + " each), right-click to use";
+    }
+    return out.setLore(
+        txt.parseExpression("<!i><gray>Level " + itemNum(it, "level"), allowed="Full"),
+        txt.parseExpression("<!i><light_purple>+" + itemNum(it, "spell") + " Spell Power", allowed="Full"),
+        txt.parseExpression("<!i><red>+" + itemNum(it, "physical") + " Physical Power", allowed="Full"),
+        txt.parseExpression("<!i><green>+" + itemNum(it, "stamina") + " Stamina", allowed="Full"),
+        txt.parseExpression(upgrades, allowed="Full"));
+}
+
+/** One of each kind, common and level 1, for a player without any of it. */
+function giveStarterWeapons() {
+    line owned: list[str] = [];
+    for (line it of default.fullInventoryItems) {
+        owned.append(weaponKind(it as item));
+    }
+    for (line kind of weaponKinds()) {
+        if (owned.find(kind as str) == 0) {
+            // the kind from before weapons had stats
+            default.clearItems(oldWeapon(kind as str));
+            default.giveItems(rollWeapon(kind as str, 1, 1));
+        }
+    }
+}
+
+/** A weapon as it was before they had stats. */
+function oldWeapon(kind: str): item {
+    line names: list[txt] = [s"<white>Sword</white>", s"<white>Dagger</white>", s"<white>Greatsword</white>", s"<white>Scythe</white>"];
+    line damage: list[num] = [0, 3, 9, 7];
+    line speed: list[num] = [0, -1.8, -3, -2.8];
+    line n = weaponKinds().find(kind);
+    line it: item = item("iron_sword").setModel("dq:" + kind).setName(names[n] as txt);
+    if (n == 1) {
+        return it;
+    }
+    it = it.addAttribute(damage[n] as num, attr="Attack damage");
+    return it.addAttribute(speed[n] as num, attr="Attack speed");
+}
+
+/** Body of @weapon [kind] [rarity] [level]. */
+function weaponCommand() {
+    line kind: str = "";
+    line rarity = 0;
+    line level = saved "level %uuid";
+    line lower: list[str] = ["common", "uncommon", "rare", "epic", "legendary"];
+    for (line a of event.commandArguments) {
+        line arg: str = (a as str).setCase(case="lowercase");
+        if (weaponKinds().find(arg) > 0) {
+            kind = arg;
+        } else if (lower.find(arg) > 0) {
+            rarity = lower.find(arg);
+        } else if (num.parse(arg) >= 1) {
+            level = num.min(num.floor(num.parse(arg)), 100);
+        }
+    }
+    if (kind == "") {
+        line kinds = weaponKinds();
+        kind = kinds[num.random(1, kinds.len())] as str;
+    }
+    if (rarity == 0) {
+        rarity = rollRarity();
+    }
+    line it = rollWeapon(kind, rarity, level);
+    default.giveItems(it);
+    line told: txt = txt.parseExpression(weaponName(it) + " <gray>level " + level + ": <light_purple>" + itemNum(it, "spell") + " spell</light_purple>, <red>" + itemNum(it, "physical") + " physical</red>, <green>" + itemNum(it, "stamina") + " stamina", allowed="Full");
+    default.sendMessage(told);
+}

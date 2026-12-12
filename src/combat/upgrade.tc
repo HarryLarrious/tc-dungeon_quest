@@ -1,0 +1,73 @@
+// Upgrading a weapon: right-click with one in hand to open a menu with the
+// three stats. Each click spends one of its bonus points on that stat, adding
+// upgradeValue() of its rarity (src/combat/weapons.tc).
+//
+// The menu always works on the weapon in the player's hand as it is at the
+// click, so swapping items around while it's open can't copy stats.
+
+/** Menu slots of spell power, physical power and stamina; the weapon is in slot 5. */
+function upgradeSlots(): list[num] {
+    return [12, 14, 16];
+}
+
+function upgradeTags(): list[str] {
+    return ["spell", "physical", "stamina"];
+}
+
+/** The menu's button for stat `n` (1-3) of weapon `it`. */
+function upgradeButton(it: item, n: num): item {
+    line names: list[str] = ["<light_purple>Spell Power", "<red>Physical Power", "<green>Stamina"];
+    line icons: list[item] = [item("amethyst_shard"), item("blaze_powder"), item("slime_ball")];
+    line has = itemNum(it, upgradeTags()[n] as str);
+    line hint: str = "<!i><dark_gray>No upgrade points left";
+    if (itemNum(it, "upgrades") > 0) {
+        hint = "<!i><yellow>Click for +" + upgradeValue(itemNum(it, "rarity"));
+    }
+    line out: item = (icons[n] as item).setName(txt.parseExpression("<!i>" + (names[n] as str), allowed="Full"));
+    return out.setLore(txt.parseExpression("<!i><gray>Now +" + has, allowed="Full"), txt.parseExpression(hint, allowed="Full"));
+}
+
+/** Draw the weapon and the three buttons in the open menu. */
+function fillUpgradeMenu(it: item) {
+    default.setInventoryMenuItem(5, it);
+    repeat (line n to 3) {
+        default.setInventoryMenuItem(upgradeSlots()[n] as num, upgradeButton(it, n));
+    }
+}
+
+/** Open the menu if the player holds a weapon. */
+function openUpgradeMenu() {
+    line it: item = default.mainHandItem;
+    if (weaponKind(it) == "") {
+        return;
+    }
+    line air: item = item("air");
+    line empty: list[item] = [];
+    repeat (27) {
+        empty.append(air);
+    }
+    default.showInventoryMenu(empty);
+    default.setInventoryMenuName(s"Upgrade Weapon");
+    fillUpgradeMenu(it);
+}
+
+playerevent clickMenuSlot {
+    event.cancel();
+    line n = upgradeSlots().find(event.clickedSlotIndex);
+    line it: item = default.mainHandItem;
+    if (n == 0 || weaponKind(it) == "") {
+        return;
+    }
+    line left = itemNum(it, "upgrades");
+    if (left < 1) {
+        default.playSound(snd("Villager No"));
+        return;
+    }
+    line tag: str = upgradeTags()[n] as str;
+    it = it.setTag("upgrades", left - 1);
+    it = it.setTag(tag, itemNum(it, tag) + upgradeValue(itemNum(it, "rarity")));
+    it = describeWeapon(it);
+    default.setItemInSlot(it, default.heldSlot);
+    default.playSound(snd("Experience Orb Pickup"));
+    fillUpgradeMenu(it);
+}

@@ -1,0 +1,110 @@
+// The training dummy: an enemy that stands still and can't die, for testing
+// weapons. It rocks when it is hit, refills when its health runs out, and
+// shows the damage per second it is taking (over the hits since the first one
+// of a run; a pause of 3 seconds ends the run).
+//
+// Its model is dq:dummy (tools/gen_dummy.py), one display with its pivot on
+// the ground, built at half size.
+//
+//   @dummy   move it to where you stand
+
+declare saved "dummyAt": loc;
+declare global "dummyId": num;
+declare global "dummyRock": num;       // counts the hits: a newer one takes over the rocking
+declare global "dummyHits": num;
+declare global "dummyTotal": num;      // damage since the first hit of the run
+declare global "dummyFirst": num;
+declare global "dummyLast": num;
+
+/** Where the dummy stands. */
+function dummySpot(): loc {
+    if (var.isType(saved "dummyAt", type="Location")) {
+        return saved "dummyAt" as loc;
+    }
+    return loc(127.82, 72, 145.63, 0, -53);
+}
+
+/** Put up the dummy, taking down the old one. */
+function spawnDummy() {
+    if (global "dummyId" > 0) {
+        removeEnemy(global "dummyId");
+    }
+    line at: loc = dummySpot();
+    line yaw = at.yaw;
+    at.pitch = 0;
+    at.yaw = 0;
+    line id = addEnemy("dummy", "Training Dummy", at, 1000, 0.4, 2.1);
+    game.spawnItemDisplay(at, item("hay_block").setModel("dq:dummy"));
+    lastEntity.setDisplayScale(vec(2, 2, 2));
+    lastEntity.setDisplayShadow(0.5, 60);
+    // it faces that way by its right rotation, so that the left one, which
+    // rocks it, works along the world's axes
+    lastEntity.setDisplayRotationFromEulerAngles(0, wrapDeg(yaw), 0, rotationType="Right Rotation");
+    line parts: list[str] = [];
+    parts.append(lastEntity.uuid);
+    global "enemyParts %var(id)" = parts;
+    global "dummyId" = id;
+    global "dummyHits" = 0;
+}
+
+/** The dummy was hit for `amount` by someone (dx, dz) away from it. */
+function dummyHit(id: num, amount: num, dx: num, dz: num) {
+    line now = game.timestamp;
+    if (global "dummyHits" == 0 || now - global "dummyLast" > 3) {
+        global "dummyHits" = 0;
+        global "dummyTotal" = 0;
+        global "dummyFirst" = now;
+        global "enemyHp %var(id)" = global "enemyMax %var(id)" - amount;
+    } else {
+        global "dummyTotal" += amount;       // the first hit starts the clock, it took no time
+    }
+    global "dummyHits" += 1;
+    global "dummyLast" = now;
+    if (global "enemyHp %var(id)" <= 0) {
+        global "enemyHp %var(id)" = global "enemyMax %var(id)";
+    }
+    line note: str = "<yellow>" + fmtNum(amount) + " damage";
+    line span = now - global "dummyFirst";
+    if (span > 0.2) {
+        note = note + " <gray>-</gray> " + num.round(global "dummyTotal" / span) + " per second";
+    }
+    drawEnemyBar(id, note);
+    allPlayers.playSound(snd("Armor Stand Hit"), global "enemyAt %var(id)");
+    start rockDummy(id, dx, dz);
+}
+
+/** Rock the dummy away from the hit and back. */
+process rockDummy(id: num, dx: num, dz: num) {
+    global "dummyRock" += 1;
+    line mine = global "dummyRock";
+    line far = num.max(0.1, num.root(dx * dx + dz * dz));
+    line parts: list[str] = global "enemyParts %var(id)";
+    line angles: list[num] = [17, -9, 5, 0];
+    line ticks: list[num] = [2, 4, 4, 4];
+    repeat (line i to 4) {
+        if (global "dummyRock" != mine) {
+            return;
+        }
+        line angle = angles[i] as num;
+        line side = 1;
+        if (angle < 0) {
+            side = -1;
+        }
+        select entitiesByUUID(parts);
+        selectedEntity.setDisplayInterpolation(ticks[i] as num, 0);
+        if (angle == 0) {
+            selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);
+        } else {
+            selectedEntity.setDisplayRotationFromAxisAngle(vec(side * dz / far, 0, -1 * side * dx / far), num.abs(angle));
+        }
+        select reset;
+        wait(ticks[i] as num);
+    }
+}
+
+/** Body of @dummy. */
+function dummyCommand() {
+    saved "dummyAt" = default.location;
+    spawnDummy();
+    default.sendMessage(s"<aqua>dummy moved here</aqua>");
+}

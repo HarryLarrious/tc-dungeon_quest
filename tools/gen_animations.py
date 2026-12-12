@@ -206,12 +206,28 @@ def combo_frames(anim, step, count):
     return max(0, min(out - 1, int((anim.get("comboIn") or 0) / step + 0.5))), out
 
 
+def hit_frame(anim, frames, start, end):
+    """The frame at which a swing lands: where the weapon (a point most of the
+    way up the sword's blade) goes fastest while out in front and not over
+    head height, between the combo markers."""
+    if anim.get("loop") or len(frames[0]) <= SWORD:
+        return end
+    tilt = math.radians(25)
+    at = (0, SWORD_FIST[1] + math.sin(tilt) * 1.1, -math.cos(tilt) * 1.1)
+    points = [add(f[SWORD][:3], q_rot(q_of(f[SWORD]), at)) for f in frames]
+
+    def score(f):
+        x, y, z = points[f]
+        return math.dist(points[f], points[f - 1]) * max(0, -z) if y < 1.9 else 0
+    return max(range(start + 1, end + 1), key=score)
+
+
 def frames_of(anim):
     baked = anim.get("baked") or bake(anim)
     ids = PART_IDS + ["sword"]
     only = {ids.index(p) for p in anim["parts"]} if anim.get("parts") else set(range(6))
     start, end = combo_frames(anim, baked["step"], len(baked["frames"]))
-    out = [f'{baked["step"]},{1 if anim.get("loop") else 0},{start},{end}']
+    out = [f'{baked["step"]},{1 if anim.get("loop") else 0},{start},{end},{hit_frame(anim, baked["frames"], start, end)}']
     last = [None] * 7
     for f, frame in enumerate(baked["frames"]):
         parts = []

@@ -1,0 +1,69 @@
+// What a swing does. Minecraft's own melee damage isn't used: the rig's loop
+// (src/rig/rig.tc) calls swingHit at the moment the blade of the swing it is
+// playing sweeps past the front, and everything in reach is hit.
+//
+// Every weapon does the same damage over time. One swing does
+//
+//   weaponDps() * seconds the swing takes in a combo * powerMulti()
+//
+// so a slow weapon's swings are worth more by exactly as much as they are
+// slower. The time comes from the swing's own clip, from its "in" marker to
+// its "out" marker and the glide to the next: retiming one in the editor
+// rebalances it by itself.
+
+/** Damage per second of any weapon without any stats. */
+function weaponDps(): num {
+    return 50;
+}
+
+/** Damage multiplier for `power` points (the player's and the weapon's
+    together): a flat 2% each for now, to be balanced later. */
+function powerMulti(power: num): num {
+    return 1 + 0.02 * power;
+}
+
+/** How far a weapon reaches, in blocks from the player to the enemy's edge. */
+function weaponReach(kind: str): num {
+    line reach: list[num] = [2.7, 2.2, 3.2, 3.2];
+    return reach[weaponKinds().find(kind)] as num;
+}
+
+/** How wide it sweeps, in degrees, centred on where the player looks. */
+function weaponArc(kind: str): num {
+    line arc: list[num] = [120, 100, 150, 150];
+    return arc[weaponKinds().find(kind)] as num;
+}
+
+/** Damage of a swing with weapon `it` that takes `ticks` ticks in a combo.
+    Swings use physical power; spell power is for spells. */
+function swingDamage(it: item, ticks: num): num {
+    line power = saved "physical %uuid" + itemNum(it, "physical");
+    return num.round(weaponDps() * ticks / 20 * powerMulti(power));
+}
+
+/** The player's swing lands: hurt every enemy in front of them and in reach. */
+function swingHit(ticks: num) {
+    line it: item = default.mainHandItem;
+    line kind = weaponKind(it);
+    if (kind == "") {
+        return;
+    }
+    line amount = swingDamage(it, ticks);
+    line me: loc = default.location;
+    line reach = weaponReach(kind);
+    line arc = weaponArc(kind);
+    for (line e of enemyList()) {
+        line id: num = e as num;
+        line at: loc = global "enemyAt %var(id)";
+        line dx = at.x - me.x;
+        line dz = at.z - me.z;
+        line dist = num.root(dx * dx + dz * dz);
+        line gap = dist - global "enemyRadius %var(id)";
+        if (gap <= reach && num.abs(at.y - me.y) < 2.5) {
+            // right up against it every direction counts
+            if (gap < 0.4 || num.abs(wrap180(num.atan2(-dx, dz) - me.yaw)) <= arc / 2) {
+                hurtEnemy(id, amount, dx, dz);
+            }
+        }
+    }
+}

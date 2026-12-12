@@ -121,6 +121,9 @@ function requestSwing() {
     global "swingReq %uuid" = 1;
 }
 
+// Clicking an entity swings too, but does no Minecraft damage: the swing does
+// its own (src/combat/damage.tc).
 playerevent damageEntity {
+    event.cancel();
     requestSwing();
 }

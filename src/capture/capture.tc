@@ -52,8 +52,11 @@ playerevent rightClick {
     } else {
         // block interactions are off except on the allowed list (src/world/interactions.tc)
         line l = event.blockLocation;
-        if (l != 0 && interactAllowed(l) == 0) {
+        if (l == 0) {
+            openUpgradeMenu();       // with a weapon in hand (src/combat/upgrade.tc)
+        } else if (interactAllowed(l) == 0) {
             event.cancel();
+            openUpgradeMenu();
         }
     }
 }
@@ -128,6 +131,10 @@ playerevent command {
         panelCommand();
     } else if (event.commandEquals("xp", checkMode="Check beginning")) {
         xpCommand();
+    } else if (event.commandEquals("weapon", checkMode="Check beginning")) {
+        weaponCommand();
+    } else if (event.commandEquals("dummy")) {
+        dummyCommand();
     } else if (event.commandEquals("coins", checkMode="Check beginning")) {
         coinsCommand();
     } else if (event.commandEquals("levelreset")) {
