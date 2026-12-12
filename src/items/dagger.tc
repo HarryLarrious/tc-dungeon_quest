@@ -3,9 +3,14 @@
 // carries, dq:dagger_held the copy in the rig's hand. Its clips are in
 // animations/dagger_*.json (tools/gen_dagger_anims.py).
 
-/** The dagger item. */
+/** The dagger item. Quick but weak: 4 damage at 2.2 hits a second, against
+    the sword's 6 at 1.6 (an iron sword's). Minecraft adds these to the bare
+    hand's 1 damage and 4 hits a second, in place of the iron sword's own.
+    At 2.2 it has recharged by the time the next swing of its combo starts. */
 function daggerItem(): item {
-    return item("iron_sword").setModel("dq:dagger").setName(s"<white>Dagger</white>");
+    line it: item = item("iron_sword").setModel("dq:dagger").setName(s"<white>Dagger</white>");
+    it = it.addAttribute(3, attr="Attack damage");
+    return it.addAttribute(-1.8, attr="Attack speed");
 }
 
 /** The item on the rig's weapon display. */
