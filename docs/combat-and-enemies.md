@@ -54,6 +54,9 @@ Rules for every dungeon:
 - 5 to 8 rooms, not counting the spawn room and the boss room.
 - About 7 minutes to clear, with a 10 minute timer.
 
+- Dungeons are entered through a menu (built, `src/dungeon/menu.tc`): right-click with the
+  Dungeons map in the last hotbar slot. Inside a dungeon the same menu is the way out.
+
 **First dungeon: an Egyptian tomb.** Mummies, creatures of sand and the like.
 
 ### The tomb's maze (built)
@@ -154,13 +157,14 @@ what it does:
 - How player stats scale, and what stamina gives in health.
 - What else sets a weapon's points besides rarity and level.
 - Dodging and healing.
-- Where in the town the way into the tomb is, and the boss.
+- The tomb's boss.
 - Spells.
 
 ## Testing commands
 
 - `@mummy [how many]`, `@wraith [how many]`: raise some 7 blocks in front of you; `clear` instead of a number removes them
 - `@tomb`: go into the tomb (`@tomb new`: build another, `@tomb boss`: straight to the boss's hall), `@leave`: back to the town
+- `@dungeons`: open the dungeon menu without the map
 - `@tombplan`: the layout as text
 - `@weapon [kind] [rarity] [level]`: roll a weapon
 - `@upgrade`: open the blacksmith's upgrade menu anywhere (it opens by itself when you walk into the smithy)

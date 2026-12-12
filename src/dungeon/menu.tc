@@ -1,0 +1,87 @@
+// The dungeon menu: the way into every dungeon. Players carry a map
+// (dungeonMap) in the last slot of the hotbar; right-clicking with it opens
+// the menu. In town it lists the dungeons, in a dungeon it offers the way out.
+//
+//   @dungeons   open it without the map
+//
+// A new dungeon gets a button in showDungeons() and its click in
+// clickDungeons().
+
+declare global "dungeonMenu %uuid": num;       // 1 while it is open
+
+/** The map that opens the menu. Like the capture wand it draws nothing in
+    third person: it would float at the invisible player's hand. */
+function dungeonMap(): item {
+    line it: item = item("paper").setName(txt.parseExpression("<!i><gold>Dungeons", allowed="Full"));
+    it = it.setLore(txt.parseExpression("<!i><gray>Right-click to choose a dungeon", allowed="Full"));
+    return it.setModel("dq:dungeons");
+}
+
+/** Make sure the player has the map: in the last hotbar slot if that is free. */
+function giveDungeonMap() {
+    line all: list[item] = default.fullInventoryItems;
+    for (line it of all) {
+        if ((it as item).getModel() == "dq:dungeons") {
+            return;
+        }
+    }
+    if (!default.hasItemInSlot(9)) {
+        default.setItemInSlot(dungeonMap(), 9);
+    } else {
+        default.giveItems(dungeonMap());
+    }
+}
+
+/** Open the menu. */
+function openDungeons() {
+    line air: item = item("air");
+    line empty: list[item] = [];
+    repeat (27) {
+        empty.append(air);
+    }
+    // the inventory body is drawn above its slot, right over the buttons
+    default.setItemInSlot(air, 10);
+    default.showInventoryMenu(empty);
+    default.setInventoryMenuName(s"Dungeons");
+    global "dungeonMenu %uuid" = 1;
+    showDungeons();
+}
+
+/** Its buttons: slot 14 is the middle. */
+function showDungeons() {
+    if (global "inTomb %uuid" == 1) {
+        line out: item = item("oak_door").setName(txt.parseExpression("<!i><red>Leave the Tomb", allowed="Full"));
+        out = out.setLore(txt.parseExpression("<!i><gray>Back to the town", allowed="Full"), txt.parseExpression("<!i><yellow>Click to leave", allowed="Full"));
+        default.setInventoryMenuItem(14, out);
+        return;
+    }
+    line go: str = "<!i><yellow>Click to enter";
+    line stage = global "tombStage";
+    if (stage == 2) {
+        go = "<!i><green>" + tombPlayers().len() + " inside: click to join them";
+    } else if (stage == 1) {
+        go = "<!i><gray>Being built, a moment";
+    }
+    line tomb: item = item("chiseled_sandstone").setName(txt.parseExpression("<!i><gold>The Tomb", allowed="Full"));
+    tomb = tomb.setLore(
+        txt.parseExpression("<!i><gray>A maze under the sand, never the same twice", allowed="Full"),
+        txt.parseExpression("<!i><gray>5 to 8 rooms, 10 minutes", allowed="Full"),
+        txt.parseExpression("<!i><gray>Mummies and sand wraiths", allowed="Full"),
+        txt.parseExpression("<!i> ", allowed="Full"),
+        txt.parseExpression(go, allowed="Full"));
+    default.setInventoryMenuItem(14, tomb);
+}
+
+/** A click on slot `slot` of the menu. */
+function clickDungeons(slot: num) {
+    if (slot != 14) {
+        return;
+    }
+    default.playSound(snd("Wooden Button Click On", 1.2, 0.5));
+    default.closeInventory();
+    if (global "inTomb %uuid" == 1) {
+        start leaveTomb();
+    } else {
+        start tombCommand("");
+    }
+}

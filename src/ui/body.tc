@@ -18,9 +18,9 @@ function showBody() {
     default.setItemInSlot(bodyItem(), 10);
 }
 
-// Keep it there: it can't be thrown out of the inventory.
+// Keep it there: it can't be thrown out of the inventory, nor can the dungeon map.
 playerevent dropItem {
-    if (event.item.getModel() == "dq:body") {
+    if (event.item.getModel() == "dq:body" || event.item.getModel() == "dq:dungeons") {
         event.cancel();
     }
 }

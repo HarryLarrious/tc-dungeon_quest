@@ -32,6 +32,10 @@ function showStats(spell: num, physical: num, stamina: num, points: num) {
 // Keep the stat items (and the inventory body) where plot code put them; a
 // click on a stat spends a point.
 playerevent clickInventorySlot {
+    if (global "dungeonMenu %uuid" == 1) {
+        event.cancel();                    // nothing moves while it is open
+        return;
+    }
     // the blacksmith's menu is open: nothing moves, and a click picks the
     // item to upgrade (src/combat/upgrade.tc)
     if (global "smithMenu %uuid" > 0) {

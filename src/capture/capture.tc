@@ -49,6 +49,11 @@ playerevent rightClick {
         saved "capB %uuid" = l;
         default.sendMessage(s"<green>corner 2 set:</green> %var(l)");
         showOutline();
+    } else if (default.mainHandItem.getModel() == "dq:dungeons") {
+        event.cancel();
+        if (global "dungeonMenu %uuid" != 1) {
+            openDungeons();                // src/dungeon/menu.tc
+        }
     } else {
         // block interactions are off except on the allowed list (src/world/interactions.tc)
         line l = event.blockLocation;
@@ -138,6 +143,8 @@ playerevent command {
         mobCommand("mummy");
     } else if (event.commandEquals("wraith", checkMode="Check beginning")) {
         mobCommand("wraith");
+    } else if (event.commandEquals("dungeons")) {
+        openDungeons();
     } else if (event.commandEquals("tombplan")) {
         default.sendMessage(tombText());       // the layout, for testing
     } else if (event.commandEquals("tomb", checkMode="Check beginning")) {

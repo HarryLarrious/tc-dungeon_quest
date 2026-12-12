@@ -167,12 +167,17 @@ function spendUpgrade(n: num) {
 
 playerevent closeInventory {
     global "smithMenu %uuid" = 0;
+    global "dungeonMenu %uuid" = 0;
     showBody();
 }
 
 playerevent clickMenuSlot {
     event.cancel();
     line clicked = event.clickedSlotIndex;
+    if (global "dungeonMenu %uuid" == 1) {
+        clickDungeons(clicked);            // src/dungeon/menu.tc
+        return;
+    }
     if (global "smithMenu %uuid" == 1) {
         line slots: list[num] = global "smithSlots %uuid";
         if (clicked > 9 && clicked - 9 <= slots.len()) {

@@ -21,6 +21,7 @@ playerevent join {
         giveCaptureWand();
     }
     giveStarterWeapons();
+    giveDungeonMap();
     refreshWeapons();
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by
     // GitHub. Set here, not in startup: the game only starts again once the
@@ -43,6 +44,7 @@ playerevent join {
         start runEnemies();
     }
     global "smithMenu %uuid" = 0;
+    global "dungeonMenu %uuid" = 0;
     global "inSmithy %uuid" = 1;        // (joining in there doesn't open the menu)
     rigLoop();
 }
