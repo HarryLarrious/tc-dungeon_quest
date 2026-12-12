@@ -363,6 +363,7 @@ function rigLoop() {
         line rig = playerRig();
         if (rig.len() == 6) {
             line now: loc = default.location;
+            watchSmithy(now);        // src/combat/upgrade.tc
             line dx = now.x - last.x;
             line dz = now.z - last.z;
             line dist = num.root(dx * dx + dz * dz);

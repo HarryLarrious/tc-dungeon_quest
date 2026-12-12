@@ -21,6 +21,7 @@ playerevent join {
         giveCaptureWand();
     }
     giveStarterWeapons();
+    refreshWeapons();
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by
     // GitHub. Set here, not in startup: the game only starts again once the
     // plot empties, so a new URL set there would wait until then.
@@ -34,6 +35,8 @@ playerevent join {
         start keepDummies();        // fresh ones whenever the plot was empty
         start runSmith();
     }
+    global "smithMenu %uuid" = 0;
+    global "inSmithy %uuid" = 1;        // (joining in there doesn't open the menu)
     rigLoop();
 }
 

@@ -28,7 +28,7 @@ the player looks.
 1. Points = (5 + 2 x level) x rarity multiplier, rounded down.
 2. Each point goes to a random stat, by the weapon's odds.
 3. Bonus points = 1 + level / 3, rounded down. Each adds the rarity's bonus value
-   to a stat the player picks (right-click with the weapon in hand).
+   to a stat the player picks (at the blacksmith: his menu opens when you walk into the smithy).
 
 | Weapon | Spell | Physical | Stamina |
 |---|---|---|---|
@@ -84,7 +84,7 @@ what it does:
 ## Testing commands
 
 - `@weapon [kind] [rarity] [level]`: roll a weapon
-- `@upgrade`: open the upgrade menu for the weapon in hand (same as right-click)
+- `@upgrade`: open the blacksmith's upgrade menu anywhere (it opens by itself when you walk into the smithy)
 - `@balance`: each weapon's combo damage per second without stats, and one hit on the first dummy
 - `@dummy`: put an extra dummy where you stand (the three in the training yard stay)
 - `@levelreset`: back to level 1 with no stats (coins stay)

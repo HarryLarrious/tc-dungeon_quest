@@ -32,6 +32,13 @@ function showStats(spell: num, physical: num, stamina: num, points: num) {
 // Keep the stat items (and the inventory body) where plot code put them; a
 // click on a stat spends a point.
 playerevent clickInventorySlot {
+    // the blacksmith's menu is open: nothing moves, and a click picks the
+    // item to upgrade (src/combat/upgrade.tc)
+    if (global "smithMenu %uuid" > 0) {
+        event.cancel();
+        chooseUpgrade(event.clickedSlotIndex);
+        return;
+    }
     line model: str = event.clickedSlotItem.getModel();
     // the inventory body (src/ui/body.tc) stays in its slot too
     if (model == "dq:body") {

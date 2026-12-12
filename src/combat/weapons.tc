@@ -144,7 +144,7 @@ function describeWeapon(it: item): item {
     line out: item = it.setName(txt.parseExpression(weaponName(it), allowed="Full"));
     line upgrades: str = "<!i><dark_gray>No upgrades left";
     if (left > 0) {
-        upgrades = "<!i><gold>" + left + " upgrade points</gold> <gray>(+" + upgradeValue(itemNum(it, "rarity")) + " each), right-click to use";
+        upgrades = "<!i><gold>" + left + " upgrade points</gold> <gray>(+" + upgradeValue(itemNum(it, "rarity")) + " each), spend them at the blacksmith";
     }
     return out.setLore(
         txt.parseExpression("<!i><gray>Level " + itemNum(it, "level"), allowed="Full"),
@@ -165,6 +165,18 @@ function giveStarterWeapons() {
             // the kind from before weapons had stats
             default.clearItems(oldWeapon(kind as str));
             default.giveItems(rollWeapon(kind as str, 1, 1));
+        }
+    }
+}
+
+/** Write the names and lore of the player's weapons anew, for wording that
+    changed since they were saved. */
+function refreshWeapons() {
+    for (line slot of upgradeableSlots()) {
+        line all: list[item] = default.fullInventoryItems;
+        line it: item = all[slot as num] as item;
+        if (default.hasItemInSlot(slot as num, it)) {
+            default.setItemInSlot(describeWeapon(it), slot as num);
         }
     }
 }

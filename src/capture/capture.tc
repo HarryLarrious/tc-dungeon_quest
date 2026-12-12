@@ -52,11 +52,8 @@ playerevent rightClick {
     } else {
         // block interactions are off except on the allowed list (src/world/interactions.tc)
         line l = event.blockLocation;
-        if (l == 0) {
-            openUpgradeMenu();       // with a weapon in hand (src/combat/upgrade.tc)
-        } else if (interactAllowed(l) == 0) {
+        if (l != 0 && interactAllowed(l) == 0) {
             event.cancel();
-            openUpgradeMenu();
         }
     }
 }
