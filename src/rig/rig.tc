@@ -637,6 +637,7 @@ lscancel playerevent sneak {
 }
 
 playerevent leave {
+    default.saveCurrentInventory();      // loaded on join (src/events/startup.tc)
     removeRig(playerRig());
     global "rig %uuid" = [];
 }

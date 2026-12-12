@@ -208,6 +208,7 @@ function weaponCommand() {
     }
     line it = rollWeapon(kind, rarity, level);
     default.giveItems(it);
+    default.saveCurrentInventory();
     line told: txt = txt.parseExpression(weaponName(it) + " <gray>level " + level + ": <light_purple>" + itemNum(it, "spell") + " spell</light_purple>, <red>" + itemNum(it, "physical") + " physical</red>, <green>" + itemNum(it, "stamina") + " stamina", allowed="Full");
     default.sendMessage(told);
 }

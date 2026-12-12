@@ -80,3 +80,11 @@ what it does:
 - What else sets a weapon's points besides rarity and level.
 - Player health, being hit, dodging and dying (players take no damage yet).
 - Spells.
+
+## Testing commands
+
+- `@weapon [kind] [rarity] [level]`: roll a weapon
+- `@upgrade`: open the upgrade menu for the weapon in hand (same as right-click)
+- `@balance`: each weapon's combo damage per second without stats, and one hit on the dummy
+- `@dummy`: move the dummy to where you stand
+- `@levelreset`: back to level 1 with no stats (coins stay)

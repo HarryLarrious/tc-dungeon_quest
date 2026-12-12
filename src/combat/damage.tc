@@ -10,6 +10,8 @@
 // slower. The time comes from the swing's own clip, from its "in" marker to
 // its "out" marker and the glide to the next: retiming one in the editor
 // rebalances it by itself.
+//
+//   @balance   compare the weapons, and hit the dummy once
 
 /** Damage per second of any weapon without any stats. */
 function weaponDps(): num {
@@ -66,4 +68,27 @@ function swingHit(ticks: num) {
             }
         }
     }
+}
+
+/** Body of @balance: what each weapon would do in a full combo without stats,
+    from its clips, and one hit on the dummy to see one land. */
+function balanceCommand() {
+    for (line k of weaponKinds()) {
+        line kind: str = k as str;
+        line swings: str = animSetSlot(kind, "swing_idle");
+        line total = 0;
+        line ticks = 0;
+        line hits: str = "";
+        for (line clip of swings.split(",")) {
+            line meta: list = (clipFrames(clip as str)[1] as str).split(",");
+            line time = (num.parse(meta[4] as str) - num.parse(meta[3] as str)) * num.parse(meta[1] as str) + comboGlide();
+            line amount = num.round(weaponDps() * time / 20);
+            total += amount;
+            ticks += time;
+            hits = hits + " " + amount;
+        }
+        line each = num.round(total * 20 / ticks);
+        default.sendMessage(txt.parseExpression("<white>" + kind + "</white> <gray>hits" + hits + " in " + ticks + " ticks:</gray> <yellow>" + each + " per second", allowed="Full"));
+    }
+    hurtEnemy(global "dummyId", swingDamage(default.mainHandItem, 20), 1, 1);
 }

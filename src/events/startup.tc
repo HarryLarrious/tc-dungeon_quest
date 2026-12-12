@@ -14,7 +14,12 @@ playerevent join {
     // no crouching: the sneak event is cancelled (src/rig/rig.tc), but the
     // client still crouches by itself, so keep it at full speed
     default.setMovementAttribute(1, attr="Sneaking speed");
-    giveCaptureWand();
+    // the inventory starts empty on every join: bring back the player's own
+    // (saved when they leave and whenever a weapon changes)
+    default.loadSavedInventory();
+    if (!default.hasItem(captureWand())) {
+        giveCaptureWand();
+    }
     giveStarterWeapons();
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by
     // GitHub. Set here, not in startup: the game only starts again once the

@@ -2,6 +2,8 @@
 // three stats. Each click spends one of its bonus points on that stat, adding
 // upgradeValue() of its rarity (src/combat/weapons.tc).
 //
+//   @upgrade   open it by command
+//
 // The menu always works on the weapon in the player's hand as it is at the
 // click, so swapping items around while it's open can't copy stats.
 
@@ -46,9 +48,15 @@ function openUpgradeMenu() {
     repeat (27) {
         empty.append(air);
     }
+    // the inventory body is drawn above its slot, right over the buttons
+    default.setItemInSlot(air, 10);
     default.showInventoryMenu(empty);
     default.setInventoryMenuName(s"Upgrade Weapon");
     fillUpgradeMenu(it);
+}
+
+playerevent closeInventory {
+    showBody();
 }
 
 playerevent clickMenuSlot {
@@ -68,6 +76,7 @@ playerevent clickMenuSlot {
     it = it.setTag(tag, itemNum(it, tag) + upgradeValue(itemNum(it, "rarity")));
     it = describeWeapon(it);
     default.setItemInSlot(it, default.heldSlot);
+    default.saveCurrentInventory();
     default.playSound(snd("Experience Orb Pickup"));
     fillUpgradeMenu(it);
 }
