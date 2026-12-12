@@ -1,0 +1,279 @@
+// The blacksmith in the smithy by the spawn. He takes a bar from the shelf,
+// heats it in the furnace, hammers it on the anvil (twice over), quenches it
+// in the cauldron, sharpens it on the grindstone, puts the blade away and
+// starts on the next one.
+//
+// He is built like the players' rig (src/rig/rig.tc): six item displays the
+// pack's shader turns into body parts, with his own skin out of the pack
+// (tools/gen_smith_models.py), plus the hammer, the piece he works on and a
+// shadow. His displays all stay at smithOrigin(); walking is part of his
+// clips, which tools/gen_blacksmith.py makes for this one room.
+//
+// Everyone sees the same smith. He only works while someone is near.
+
+declare global "smithKeeper": num;
+declare global "smithParts": list[str];        // head, torso, arms, legs, hammer, piece, shadow
+
+/** Start the smith's working day: one process for the whole plot, for as long
+    as anyone is here. */
+process runSmith() {
+    global "smithKeeper" += 1;                 // a newer one takes over
+    line mine = global "smithKeeper";
+    removeSmith();
+    while (global "smithKeeper" == mine && game.playerCount > 0) {
+        // nothing can be spawned in a chunk that isn't loaded
+        if (smithWatched() == 0) {
+            wait(20);
+            continue;
+        }
+        if (smithIsUp() == 0) {
+            wait(20);                          // a chunk brings its displays back a moment after it loads
+            if (smithIsUp() == 0) {
+                removeSmith();
+                spawnSmith();
+                wait(2);
+            }
+        }
+        smithBlade(mine);
+    }
+}
+
+/** 1 while a player is near enough to see him work. */
+function smithWatched(): num {
+    line at: loc = smithOrigin();
+    if (!game.chunkIsLoaded(at)) {
+        return 0;
+    }
+    line near = 0;
+    select playersByCondition (player.isNearLocation(at, 64));
+    near = game.selectionSize;
+    select reset;
+    if (near > 0) {
+        return 1;
+    }
+    return 0;
+}
+
+/** 1 if all his displays are there. */
+function smithIsUp(): num {
+    if (!var.isType(global "smithParts", type="List")) {
+        return 0;
+    }
+    if (global "smithParts".len() != 9) {
+        return 0;
+    }
+    select entitiesByUUID(global "smithParts" as list[str]);
+    line n = game.selectionSize;
+    select reset;
+    if (n >= 9) {
+        return 1;
+    }
+    return 0;
+}
+
+function removeSmith() {
+    if (var.isType(global "smithParts", type="List")) {
+        if (global "smithParts".len() > 0) {
+            select entitiesByUUID(global "smithParts" as list[str]);
+            selectedEntity.remove();
+            select reset;
+        }
+    }
+    line none: list[str] = [];
+    global "smithParts" = none;
+}
+
+function spawnSmith() {
+    line at: loc = smithOrigin();
+    line scales = rigScales();
+    line parts: list[str] = [];
+    repeat (line i to 9) {
+        line it: item = item("player_head").setModel("dq:smith_limb");
+        line scale: vec = vec(2, 2, 2);        // the tools are built at half size
+        if (i <= 6) {
+            scale = scales[i] as vec;
+        }
+        if (i == 1) {
+            it = item("player_head").setModel("dq:smith_head");
+        } else if (i == 7) {
+            it = item("iron_axe").setModel("dq:smith_hammer");
+        } else if (i == 8) {
+            it = item("iron_sword").setModel("dq:smith_bar");
+        } else if (i == 9) {
+            it = item("barrier").setModel("minecraft:air");
+        }
+        game.spawnItemDisplay(at, it);
+        lastEntity.setDisplayScale(scale);
+        if (i == 9) {
+            lastEntity.setDisplayShadow(0.5, 60);
+            lastEntity.setDisplayTeleportDuration(2);
+        }
+        parts.append(lastEntity.uuid);
+    }
+    global "smithParts" = parts;
+    smithFrame(smithStart(), 0);
+}
+
+/** Show the piece he is working on as `stage` (dq:smith_<stage>). */
+function smithPiece(stage: str) {
+    select entitiesByUUID(global "smithParts"[8] as str);
+    selectedEntity.setItemDisplayItem(item("iron_sword").setModel("dq:smith_" + stage));
+    select reset;
+}
+
+/** Glide to one frame of a clip over `ticks` ticks (see
+    tools/gen_blacksmith.py for the format). */
+function smithFrame(frame: str, ticks: num) {
+    if (frame == "") {
+        return;
+    }
+    line parts: list[str] = global "smithParts";
+    for (line part of frame.split(";")) {
+        line v: list = (part as str).split(",");
+        if (v[1] as str == "e") {
+            line where: loc = smithOrigin();
+            where.x = where.x + num.parse(v[3] as str);
+            where.y = where.y + num.parse(v[4] as str);
+            where.z = where.z + num.parse(v[5] as str);
+            smithEvent(v[2] as str, where);
+            continue;
+        }
+        line k = num.parse(v[1] as str);
+        if (k == 8) {
+            line under: loc = smithOrigin();
+            under.x = under.x + num.parse(v[2] as str);
+            under.z = under.z + num.parse(v[4] as str);
+            select entitiesByUUID(parts[9] as str);
+            selectedEntity.teleport(under);
+            select reset;
+            continue;
+        }
+        line angle = num.parse(v[8] as str);
+        select entitiesByUUID(parts[k + 1] as str);
+        selectedEntity.setDisplayInterpolation(ticks, 0);
+        selectedEntity.setDisplayTranslation(num.parse(v[2] as str), num.parse(v[3] as str), num.parse(v[4] as str));
+        if (angle < 1) {
+            selectedEntity.setDisplayRotationFromEulerAngles(0, 0, 0);      // a tiny angle would come out as NaN
+        } else {
+            selectedEntity.setDisplayRotationFromAxisAngle(vec(num.parse(v[5] as str), num.parse(v[6] as str), num.parse(v[7] as str)), angle);
+        }
+        select reset;
+    }
+}
+
+/** Play clip `name` `times` times over. */
+function smithDo(mine: num, name: str, times: num) {
+    line frames = smithFrames(name);
+    repeat (times) {
+        for (line f of frames) {
+            if (global "smithKeeper" != mine) {
+                return;
+            }
+            smithFrame(f as str, 2);
+            wait(2);
+        }
+    }
+}
+
+/** A few rounds of hammering: blows, then a light tap on each side. */
+function smithHammer(mine: num, rounds: num) {
+    smithDo(mine, "anvil_in", 1);
+    repeat (rounds) {
+        line blows = num.random(3, 4);
+        smithDo(mine, "strike", blows);
+        smithDo(mine, "turn", 1);
+    }
+}
+
+/** One blade from bar to shelf. */
+function smithBlade(mine: num) {
+    smithPiece("bar");
+    smithDo(mine, "fire_in", 1);
+    smithDo(mine, "fire", 1);
+    smithPiece("bar_warm");
+    smithDo(mine, "fire", 1);
+    smithPiece("bar_hot");
+    smithDo(mine, "fire", 1);
+    smithDo(mine, "fire_out", 1);
+    smithDo(mine, "fire_anvil", 1);
+    smithHammer(mine, 1);
+    smithPiece("blade_hot");
+    smithDo(mine, "strike", 3);
+    smithPiece("blade_warm");
+    smithDo(mine, "strike", 1);
+    smithDo(mine, "anvil_out", 1);
+
+    // it has cooled: back in the fire
+    smithDo(mine, "anvil_fire", 1);
+    smithDo(mine, "fire_in", 1);
+    smithDo(mine, "fire", 2);
+    smithPiece("blade_hot");
+    smithDo(mine, "fire_out", 1);
+    smithDo(mine, "fire_anvil", 1);
+    smithHammer(mine, 2);
+    smithDo(mine, "anvil_out", 1);
+
+    smithDo(mine, "anvil_water", 1);
+    smithDo(mine, "water", 1);                 // (the quench turns it dark)
+    smithDo(mine, "holster", 1);
+    smithDo(mine, "water_stone", 1);
+    smithDo(mine, "stone_in", 1);
+    smithDo(mine, "stone", 2);
+    smithPiece("blade_half");
+    smithDo(mine, "stone", 2);
+    smithPiece("blade");
+    smithDo(mine, "stone", 1);
+    smithDo(mine, "stone_out", 1);
+
+    smithDo(mine, "stone_shelf", 1);
+    smithDo(mine, "shelf", 1);                 // (he swaps it for a new bar in there)
+    smithDo(mine, "unholster", 1);
+    smithDo(mine, "shelf_fire", 1);
+}
+
+/** Something in a clip that is heard or seen at `at`. */
+function smithEvent(what: str, at: loc) {
+    if (what == "step") {
+        allPlayers.playSound(snd("Stone Step", num.random(0.8, 0.95, rounding="Decimal number"), 0.35), at, source="Friendly Creatures");
+    } else if (what == "clang") {
+        allPlayers.playSound(snd("Anvil Land", num.random(1.5, 1.7, rounding="Decimal number"), 0.35), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Lava", amount=3, spreadHoriz=0.05, spreadVert=0.02), at);
+        allPlayers.displayParticleEffect(par("Electric Spark", amount=10, spreadHoriz=0.1, spreadVert=0.05, motion=vec(0, 0.3, 0), motionVariation=100), at);
+    } else if (what == "tap") {
+        allPlayers.playSound(snd("Anvil Land", num.random(1.85, 2, rounding="Decimal number"), 0.15), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Electric Spark", amount=4, spreadHoriz=0.08, spreadVert=0.04, motion=vec(0, 0.2, 0), motionVariation=100), at);
+    } else if (what == "set") {
+        allPlayers.playSound(snd("Anvil Hit", 1.3, 0.4), at, source="Friendly Creatures");
+    } else if (what == "flare") {
+        allPlayers.playSound(snd("Fire Ambient", 1.1, 0.7), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Flame", amount=6, spreadHoriz=0.25, spreadVert=0.1, motion=vec(0, 0.04, 0), motionVariation=50), at);
+    } else if (what == "embers") {
+        allPlayers.playSound(snd("Furnace Fire Crackle", 1, 0.8), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Lava", amount=1, spreadHoriz=0.15, spreadVert=0.05), at);
+        allPlayers.displayParticleEffect(par("Small Flame", amount=4, spreadHoriz=0.2, spreadVert=0.1, motion=vec(0, 0.05, 0), motionVariation=50), at);
+    } else if (what == "quench") {
+        smithPiece("blade_warm");
+        allPlayers.playSound(snd("Fire Extinguish", 0.9, 0.6), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Cloud", amount=12, spreadHoriz=0.18, spreadVert=0.1, motion=vec(0, 0.1, 0), motionVariation=60), at);
+        allPlayers.displayParticleEffect(par("Splash", amount=10, spreadHoriz=0.2, spreadVert=0.05), at);
+    } else if (what == "steam") {
+        smithPiece("blade_dark");
+        allPlayers.playSound(snd("Lava Extinguish", 1.3, 0.2), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Cloud", amount=5, spreadHoriz=0.15, spreadVert=0.1, motion=vec(0, 0.07, 0), motionVariation=60), at);
+    } else if (what == "drip") {
+        allPlayers.playSound(snd("Splash", 1.5, 0.12), at, source="Friendly Creatures");
+        allPlayers.displayParticleEffect(par("Splash", amount=6, spreadHoriz=0.1, spreadVert=0.1), at);
+    } else if (what == "grind" || what == "sparks") {
+        if (what == "grind") {
+            allPlayers.playSound(snd("Grindstone Use", num.random(1, 1.2, rounding="Decimal number"), 0.35), at, source="Friendly Creatures");
+        }
+        allPlayers.displayParticleEffect(par("Electric Spark", amount=5, spreadHoriz=0.04, spreadVert=0.04, motion=vec(-0.2, -0.15, 0), motionVariation=60), at);
+        allPlayers.displayParticleEffect(par("Critical Hit", amount=2, spreadHoriz=0.04, spreadVert=0.04, motion=vec(-0.25, -0.1, 0), motionVariation=60), at);
+    } else if (what == "belt") {
+        allPlayers.playSound(snd("Armor Equip (Leather)", 0.9, 0.3), at, source="Friendly Creatures");
+    } else if (what == "swap") {
+        smithPiece("bar");
+        allPlayers.playSound(snd("Barrel Open", 1.2, 0.3), at, source="Friendly Creatures");
+        allPlayers.playSound(snd("Anvil Hit", 1.7, 0.2), at, source="Friendly Creatures");
+    }
+}

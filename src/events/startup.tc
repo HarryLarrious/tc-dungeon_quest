@@ -32,6 +32,7 @@ playerevent join {
     equipRig();
     if (game.playerCount <= 1 || enemyList().len() == 0) {
         start keepDummies();        // fresh ones whenever the plot was empty
+        start runSmith();
     }
     rigLoop();
 }
