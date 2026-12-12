@@ -3,7 +3,8 @@
  "walk": "greatsword_walk",
  "run": "greatsword_run",
  "combo": [
-  "greatsword_swing1"
+  "greatsword_swing1",
+  "greatsword_swing2"
  ],
  "hands": 2
 }

@@ -5,7 +5,7 @@
  "loop": false,
  "step": 1,
  "comboIn": 1,
- "comboOut": 13,
+ "comboOut": 9,
  "parts": [
   "torso",
   "head",
