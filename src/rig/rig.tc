@@ -442,8 +442,9 @@ function rigLoop() {
                 sinceSwing += 1;
                 if (global "swingReq %uuid" == 1) {
                     // chain once the last one has struck (its recovery); a
-                    // click before that waits for it
-                    if (swinging == 0 || ovFrame > ovFrames.len() - 7) {
+                    // click before that waits for it. Any earlier and the
+                    // blade is too far from the next one's start: it would snap
+                    if (swinging == 0 || ovFrame > ovFrames.len() - 4) {
                         global "swingReq %uuid" = 0;
                         line clips = overrideClip(set, "swing_" + state);
                         if (clips != "") {

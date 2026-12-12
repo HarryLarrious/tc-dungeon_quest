@@ -206,4 +206,4 @@ def preview(clips, path):
 
 
 if __name__ == "__main__":
-    print("the sword clips come from motion capture now: see tools/mixamo_to_rig.py")
+    print("the swings are made by tools/gen_sword_swings.py")
