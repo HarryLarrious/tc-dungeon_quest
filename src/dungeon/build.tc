@@ -1,0 +1,343 @@
+// Builds the tomb that plan.tc made up, in the solid stone far below the town
+// (x and z 84 to 216, floor at y 15). Every cell is first filled with layers of
+// sandstone, which is its walls, and then hollowed out. A cell that was used
+// last time and isn't now stays behind, walled off.
+//
+// Places in a cell are counted from its middle: -9 to 9.
+
+/** Fill a box of the cell in the middle of which (cx, cz) is. */
+function tombFill(cx: num, cz: num, entry: str, x1: num, y1: num, z1: num, x2: num, y2: num, z2: num) {
+    fillBox(entry, loc(cx + num.min(x1, x2), y1, cz + num.min(z1, z2)), loc(cx + num.max(x1, x2), y2, cz + num.max(z1, z2)));
+}
+
+function tombX(c: num): num {
+    return 84 + ((c - 1) % 7) * 19 + 9;
+}
+
+function tombZ(c: num): num {
+    return 84 + num.floor((c - 1) / 7) * 19 + 9;
+}
+
+/** Build the whole tomb, a cell every tick or two. */
+function buildTomb() {
+    line accents: list[str] = ["orange_terracotta", "cyan_terracotta", "red_terracotta", "blue_terracotta", "yellow_terracotta"];
+    line looks: list[num] = [1, 2, 3, 4, 5];
+    looks.randomize();
+    line n = 0;
+    repeat (line c to 49) {
+        line kind: str = global "tombKind %var(c)";
+        if (kind == "" || kind == "part") {
+            continue;
+        }
+        line cx = tombX(c);
+        line cz = tombZ(c);
+        if (kind == "boss") {
+            buildBossHall();
+        } else {
+            tombBlock(cx, cz, 9);
+            if (kind == "hall") {
+                carveHall(c, cx, cz);
+            } else {
+                line accent: str = accents[num.random(1, 5)] as str;
+                line half = 8;
+                if (kind == "end") {
+                    half = 5;
+                    accent = "gold_block";
+                }
+                carveDoors(c, cx, cz);
+                carveRoom(cx, cz, half, 22, accent);
+                if (kind == "end") {
+                    furnishEnd(cx, cz);
+                } else if (kind == "start") {
+                    furnishStart(cx, cz);
+                } else {
+                    n += 1;
+                    furnishRoom(cx, cz, looks[(n - 1) % 5 + 1] as num);
+                }
+                if (kind != "end") {
+                    furnishCorners(c, cx, cz);
+                }
+            }
+            tombSand(cx, cz, 7);
+        }
+        wait(2);
+    }
+    // the boss's cell opens into his hall (its neighbour was built after it, maybe)
+    line path: list[num] = global "tombPath";
+    line last = path[path.len()] as num;
+    carveDoors(last, tombX(last), tombZ(last));
+}
+
+/** Solid layers of sandstone, `half` blocks either way: the walls to be. */
+function tombBlock(cx: num, cz: num, half: num) {
+    tombFill(cx, cz, "smooth_sandstone", -1 * half, 13, -1 * half, half, 24, half);
+    tombFill(cx, cz, "cut_sandstone", -1 * half, 16, -1 * half, half, 16, half);
+    tombFill(cx, cz, "sandstone", -1 * half, 17, -1 * half, half, 18, half);
+    tombFill(cx, cz, "chiseled_sandstone", -1 * half, 19, -1 * half, half, 19, half);
+    // worn patches
+    repeat (line i to 9) {
+        line x = num.random(-1 * half, half - 3);
+        line z = num.random(-1 * half, half - 3);
+        tombFill(cx, cz, "smooth_sandstone", x, 17, z, x + num.random(1, 3), num.random(17, 18), z + num.random(1, 3));
+    }
+}
+
+/** Patches of sand on the floor. */
+function tombSand(cx: num, cz: num, half: num) {
+    repeat (line i to 7) {
+        line x = num.random(-1 * half, half - 3);
+        line z = num.random(-1 * half, half - 3);
+        tombFill(cx, cz, "sand", x, 15, z, x + num.random(0, 3), 15, z + num.random(0, 3));
+    }
+}
+
+/** A passage: from each doorway in to the depth of a point near the middle,
+    then across to it. */
+function carveHall(c: num, cx: num, cz: num) {
+    line hx = num.random(-2, 2);
+    line hz = num.random(-2, 2);
+    repeat (line d to 4) {
+        line o = global "tombDoor %var(c) %var(d)";
+        if (o != 99) {
+            line side = 9;
+            if (d == 1 || d == 4) {
+                side = -9;
+            }
+            if (d == 1 || d == 3) {
+                line till = hz + 2;
+                if (side > 0) {
+                    till = hz - 2;
+                }
+                tombFill(cx, cz, "air", o - 2, 16, side, o + 2, 20, till);
+                tombFill(cx, cz, "air", num.min(o, hx) - 2, 16, hz - 2, num.max(o, hx) + 2, 20, hz + 2);
+                tombFill(cx, cz, "lantern|hanging=true", o, 20, side * 2 / 3, o, 20, side * 2 / 3);
+            } else {
+                line till = hx + 2;
+                if (side > 0) {
+                    till = hx - 2;
+                }
+                tombFill(cx, cz, "air", side, 16, o - 2, till, 20, o + 2);
+                tombFill(cx, cz, "air", hx - 2, 16, num.min(o, hz) - 2, hx + 2, 20, num.max(o, hz) + 2);
+                tombFill(cx, cz, "lantern|hanging=true", side * 2 / 3, 20, o, side * 2 / 3, 20, o);
+            }
+        }
+    }
+    tombFill(cx, cz, "lantern|hanging=true", hx, 20, hz, hx, 20, hz);
+}
+
+/** Doorways through the side of a room. */
+function carveDoors(c: num, cx: num, cz: num) {
+    repeat (line d to 4) {
+        line o = global "tombDoor %var(c) %var(d)";
+        if (o != 99) {
+            if (d == 1) {
+                tombFill(cx, cz, "air", o - 2, 16, -9, o + 2, 20, -3);
+            } else if (d == 2) {
+                tombFill(cx, cz, "air", 3, 16, o - 2, 9, 20, o + 2);
+            } else if (d == 3) {
+                tombFill(cx, cz, "air", o - 2, 16, 3, o + 2, 20, 9);
+            } else {
+                tombFill(cx, cz, "air", -9, 16, o - 2, -3, 20, o + 2);
+            }
+        }
+    }
+}
+
+/** A room `half` blocks either way and up to `top`, with a coloured band
+    under its ceiling and lanterns. */
+function carveRoom(cx: num, cz: num, half: num, top: num, accent: str) {
+    line out = half + 1;
+    tombFill(cx, cz, accent, -1 * out, top - 1, -1 * out, out, top - 1, out);
+    tombFill(cx, cz, "air", -1 * half, 16, -1 * half, half, top, half);
+    tombFill(cx, cz, "cut_sandstone", -1 * half + 2, 15, -1 * half + 2, half - 2, 15, half - 2);
+    line l = num.floor(half * 0.65);
+    tombFill(cx, cz, "lantern|hanging=true", l, top, l, l, top, l);
+    tombFill(cx, cz, "lantern|hanging=true", -1 * l, top, l, -1 * l, top, l);
+    tombFill(cx, cz, "lantern|hanging=true", l, top, -1 * l, l, top, -1 * l);
+    tombFill(cx, cz, "lantern|hanging=true", -1 * l, top, -1 * l, -1 * l, top, -1 * l);
+}
+
+/** Torches on the four sides of something `reach` blocks from its middle (x, z). */
+function tombTorches(cx: num, cz: num, x: num, z: num, reach: num, y: num) {
+    tombFill(cx, cz, "wall_torch|facing=north", x, y, z - reach, x, y, z - reach);
+    tombFill(cx, cz, "wall_torch|facing=south", x, y, z + reach, x, y, z + reach);
+    tombFill(cx, cz, "wall_torch|facing=west", x - reach, y, z, x - reach, y, z);
+    tombFill(cx, cz, "wall_torch|facing=east", x + reach, y, z, x + reach, y, z);
+}
+
+/** What stands in a room. Nothing here is within 3 blocks of a wall, so every
+    doorway stays clear. */
+function furnishRoom(cx: num, cz: num, look: num) {
+    if (look == 1) {
+        // four thick pillars
+        line two: list[num] = [-4, 3];
+        for (line x of two) {
+            for (line z of two) {
+                line px = x as num;
+                line pz = z as num;
+                tombFill(cx, cz, "cut_sandstone", px, 16, pz, px + 1, 22, pz + 1);
+                tombFill(cx, cz, "chiseled_sandstone", px, 18, pz, px + 1, 18, pz + 1);
+                tombFill(cx, cz, "blue_terracotta", px, 20, pz, px + 1, 20, pz + 1);
+            }
+        }
+    } else if (look == 2) {
+        // a shrine you walk round
+        tombFill(cx, cz, "cut_sandstone", -2, 16, -2, 2, 22, 2);
+        tombFill(cx, cz, "chiseled_sandstone", -2, 18, -2, 2, 18, 2);
+        tombFill(cx, cz, "gold_block", -2, 20, -2, 2, 20, 2);
+        tombTorches(cx, cz, 0, 0, 3, 18);
+    } else if (look == 3) {
+        // walls round the middle, a gap at each corner
+        tombFill(cx, cz, "cut_sandstone", -4, 16, -4, 1, 22, -4);
+        tombFill(cx, cz, "cut_sandstone", 4, 16, -4, 4, 22, 1);
+        tombFill(cx, cz, "cut_sandstone", -1, 16, 4, 4, 22, 4);
+        tombFill(cx, cz, "cut_sandstone", -4, 16, -1, -4, 22, 4);
+        tombFill(cx, cz, "chiseled_sandstone", 0, 16, 0, 0, 16, 0);
+        tombFill(cx, cz, "lantern|hanging=false", 0, 17, 0, 0, 17, 0);
+    } else if (look == 4) {
+        // three stone coffins
+        line three: list[num] = [-4, 0, 4];
+        for (line x of three) {
+            line px = x as num;
+            tombFill(cx, cz, "cut_sandstone", px, 16, -2, px, 16, 2);
+            tombFill(cx, cz, "smooth_sandstone_slab|type=bottom", px, 17, -2, px, 17, 2);
+            tombFill(cx, cz, "gold_block", px, 16, -2, px, 16, -2);
+            tombFill(cx, cz, "blue_terracotta", px, 16, 0, px, 16, 0);
+        }
+    } else {
+        // a ruin: what is left of nine pillars
+        line three: list[num] = [-4, 0, 4];
+        for (line x of three) {
+            for (line z of three) {
+                line px = x as num;
+                line pz = z as num;
+                line top = num.random(16, 23);
+                tombFill(cx, cz, "sand", px - 1, 15, pz - 1, px + 1, 15, pz + 1);
+                if (top > 20) {
+                    top = 22;
+                }
+                tombFill(cx, cz, "cut_sandstone", px, 16, pz, px, top, pz);
+            }
+        }
+    }
+}
+
+/** The entrance: two rows of pillars, lit. */
+function furnishStart(cx: num, cz: num) {
+    line two: list[num] = [-4, 4];
+    for (line x of two) {
+        for (line z of two) {
+            line px = x as num;
+            line pz = z as num;
+            tombFill(cx, cz, "chiseled_sandstone", px, 16, pz, px, 22, pz);
+            tombTorches(cx, cz, px, pz, 1, 18);
+        }
+    }
+    tombFill(cx, cz, "blue_terracotta", -2, 15, -2, 2, 15, 2);
+    tombFill(cx, cz, "gold_block", -1, 15, -1, 1, 15, 1);
+}
+
+/** A dead end: a heap of gold (src/dungeon/dungeon.tc pays it out). */
+function furnishEnd(cx: num, cz: num) {
+    tombFill(cx, cz, "blue_terracotta", -1, 15, -1, 1, 15, 1);
+    tombFill(cx, cz, "gold_block", 0, 16, 0, 0, 16, 0);
+}
+
+/** Sand, urns and little statues in the corners no doorway is next to. */
+function furnishCorners(c: num, cx: num, cz: num) {
+    line two: list[num] = [-1, 1];
+    for (line a of two) {
+        for (line b of two) {
+            line x = a as num;
+            line z = b as num;
+            line dz = z + 2;                   // 1 north, 3 south
+            line dx = 3 - x;                   // 2 east, 4 west
+            if (global "tombDoor %var(c) %var(dz)" == x * 5 || global "tombDoor %var(c) %var(dx)" == z * 5) {
+                continue;
+            }
+            line what = num.random(1, 4);
+            if (what == 1) {
+                tombFill(cx, cz, "sand", x * 8, 16, z * 8, x * 6, 16, z * 7);
+                tombFill(cx, cz, "sand", x * 8, 17, z * 8, x * 7, 17, z * 8);
+                tombFill(cx, cz, "sand", x * 8, 16, z * 6, x * 8, 16, z * 6);
+            } else if (what == 2) {
+                tombFill(cx, cz, "decorated_pot", x * 8, 16, z * 8, x * 8, 16, z * 8);
+                tombFill(cx, cz, "decorated_pot", x * 7, 16, z * 8, x * 7, 16, z * 8);
+                tombFill(cx, cz, "decorated_pot", x * 8, 16, z * 6, x * 8, 16, z * 6);
+            } else if (what == 3) {
+                tombFill(cx, cz, "chiseled_sandstone", x * 8, 16, z * 8, x * 8, 17, z * 8);
+                tombFill(cx, cz, "gold_block", x * 8, 18, z * 8, x * 8, 18, z * 8);
+            }
+        }
+    }
+}
+
+/** The boss's hall: four cells, twice as high, pillars along both sides and a
+    throne in the middle of it. */
+function buildBossHall() {
+    line b = global "tombBoss";
+    line cx = tombX(b) + 10;                   // (38 wide: 19 blocks one way, 18 the other)
+    line cz = tombZ(b) + 10;
+    line layers: list[str] = ["smooth_sandstone", "cut_sandstone", "sandstone", "chiseled_sandstone", "smooth_sandstone"];
+    line from: list[num] = [13, 16, 17, 19, 20];
+    line till: list[num] = [15, 16, 18, 19, 28];
+    repeat (line i to 5) {
+        tombFill(cx, cz, layers[i] as str, -19, from[i] as num, -19, 18, till[i] as num, 18);
+        wait(1);
+    }
+    tombFill(cx, cz, "red_terracotta", -16, 24, -16, 15, 24, 15);
+    tombFill(cx, cz, "air", -15, 16, -15, 14, 26, 14);
+    tombFill(cx, cz, "cut_sandstone", -12, 15, -12, 11, 15, 11);
+    tombFill(cx, cz, "blue_terracotta", -3, 15, -3, 2, 15, 2);
+    tombFill(cx, cz, "gold_block", -1, 15, -1, 0, 15, 0);
+    line four: list[num] = [-9, -4, 3, 8];
+    line two: list[num] = [-9, 8];
+    for (line x of two) {
+        for (line z of four) {
+            line px = x as num;
+            line pz = z as num;
+            tombFill(cx, cz, "cut_sandstone", px - 1, 16, pz - 1, px + 1, 16, pz + 1);
+            tombFill(cx, cz, "chiseled_sandstone", px, 17, pz, px, 26, pz);
+            tombTorches(cx, cz, px, pz, 1, 19);
+        }
+    }
+    line hang: list[num] = [-5, 4];
+    for (line x of hang) {
+        for (line z of hang) {
+            tombFill(cx, cz, "lantern|hanging=true", x as num, 26, z as num, x as num, 26, z as num);
+        }
+    }
+}
+
+/** Shut (1) or open (0) the stone doors of a room, a layer at a time. */
+function tombGates(c: num, shut: num) {
+    line cx = tombX(c);
+    line cz = tombZ(c);
+    allPlayers.playSound(snd("Grindstone Use", 0.5, 1.4), loc(cx, 17, cz));
+    repeat (line i to 5) {
+        line y = 15 + i;
+        line what: str = "air";
+        if (shut == 1) {
+            y = 21 - i;
+            what = "chiseled_sandstone";
+        }
+        repeat (line d to 4) {
+            line o = global "tombDoor %var(c) %var(d)";
+            if (o != 99) {
+                line side = 9;
+                if (d == 1 || d == 4) {
+                    side = -9;
+                }
+                if (d == 1 || d == 3) {
+                    tombFill(cx, cz, what, o - 2, y, side, o + 2, y, side);
+                } else {
+                    tombFill(cx, cz, what, side, y, o - 2, side, y, o + 2);
+                }
+            }
+        }
+        wait(2);
+    }
+    if (shut == 1) {
+        allPlayers.playSound(snd("Anvil Land", 0.5, 0.5), loc(cx, 17, cz));
+    }
+}

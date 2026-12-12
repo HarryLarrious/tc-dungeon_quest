@@ -177,10 +177,18 @@ process hurtPlayer(amount: num, from: loc, push: num) {
     updateHud();
 }
 
-/** The player is beaten: back to where they joined, healed. (A dungeon will
-    decide this for itself later.) */
+/** The player is beaten: back to where they joined, healed, or to the
+    entrance of the tomb they are in. */
 function fallPlayer() {
     global "playerSafe %uuid" = global "brainTick" + 100;
+    if (global "inTomb %uuid" == 1) {
+        enterTomb();
+        default.sendTitle(s"<dark_red>You fell</dark_red>", s"<gray>Back to the entrance</gray>", 40, 5, 15);
+        default.playSound(snd("Player Death", 0.8, 0.8));
+        wait(1);
+        updateHud();
+        return;
+    }
     default.sendTitle(s"<dark_red>You fell</dark_red>", s"<gray>Back to the town</gray>", 40, 5, 15);
     default.playSound(snd("Player Death", 0.8, 0.8));
     default.teleport(global "joinedAt %uuid" as loc);

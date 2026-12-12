@@ -28,6 +28,7 @@ playerevent join {
     global "packUrl" = "https://raw.githubusercontent.com/HarryLarrious/tc-dungeon_quest/40d967f730ad059be1ace5eb4931700f5ccd4634/resourcepack.zip";
     default.sendResourcePack(global "packUrl" as str);
     global "joinedAt %uuid" = default.location;
+    global "inTomb %uuid" = 0;
     global "playerSafe %uuid" = 0;
     global "playerHealAt %uuid" = 0;
     initLevel();

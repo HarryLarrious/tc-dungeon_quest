@@ -1,0 +1,237 @@
+// The tomb's layout: a new one every time.
+//
+// The ground is a grid of 7 x 7 cells of 19 x 19 blocks. A winding walk over
+// it is the way through: the entrance, 5 to 8 rooms and the boss's hall, with
+// one to three cells of passage between two of them. Off the passages go 4 or
+// 5 dead ends. Nothing ever joins up again, so there is only one way through.
+//
+// Cells are numbered 1 to 49, west to east and then north to south. Directions
+// are 1 north (-z), 2 east, 3 south, 4 west. A doorway is 5 wide, in the middle
+// of a cell's side or 5 blocks off it.
+
+declare global "tombPath": list[num];               // the cells of the way through, in order
+declare global "tombKind %var(c)": str;             // "", start, hall, room, boss, part (the boss's other cells), end
+declare global "tombDoor %var(c) %var(d)": num;     // where its doorway on side d is (-5, 0, 5), 99: none
+declare global "tombBoss": num;                     // north-west cell of the boss's four
+declare global "tombRooms": num;
+
+/** The cell next to `c` on side `d`, 0 if there is none. */
+function tombNext(c: num, d: num): num {
+    line x = (c - 1) % 7;
+    if ((d == 1 && c <= 7) || (d == 2 && x == 6) || (d == 3 && c > 42) || (d == 4 && x == 0)) {
+        return 0;
+    }
+    line steps: list[num] = [-7, 1, 7, -1];
+    return c + (steps[d] as num);
+}
+
+/** Make a doorway between `c` and the cell on its side `d`. */
+function tombLink(c: num, d: num, where: num) {
+    line other = tombNext(c, d);
+    line back = (d + 1) % 4 + 1;
+    global "tombDoor %var(c) %var(d)" = where;
+    global "tombDoor %var(other) %var(back)" = where;
+}
+
+/** Sides of `c` with nothing behind them yet. */
+function tombFree(c: num): list[num] {
+    line out: list[num] = [];
+    repeat (line d to 4) {
+        line n = tombNext(c, d);
+        if (n > 0) {
+            if (global "tombKind %var(n)" == "") {
+                out.append(d);
+            }
+        }
+    }
+    return out;
+}
+
+/** One of `all`. */
+function tombPick(all: list[num]): num {
+    return all[num.random(1, all.len())] as num;
+}
+
+/** Make up a new layout. */
+function planTomb() {
+    line rooms = num.random(5, 8);
+    line extra = num.random(0, 2);             // passages that are a cell longer
+    line steps = 2 * (rooms + 1) + extra;
+    line path: list[num] = [];
+    line dirs: list[num] = [];
+    line boss = 0;
+
+    // walks until one is long enough and leaves room for the boss at its end
+    line tries = 0;
+    while (boss == 0) {
+        tries += 1;
+        if (tries % 4 == 0) {
+            wait(1);
+        }
+        line here = num.random(1, 49);
+        path = [here];
+        dirs = [];
+        line came = 0;
+        while (path.len() <= steps) {
+            line ways: list[num] = [];
+            line turns: list[num] = [];
+            repeat (line d to 4) {
+                line n = tombNext(here, d);
+                if (n > 0) {
+                    if (path.find(n) == 0) {
+                        ways.append(d);
+                        if (d != came) {
+                            turns.append(d);
+                        }
+                    }
+                }
+            }
+            if (ways.len() == 0) {
+                break;
+            }
+            if (turns.len() > 0 && num.random(1, 2) == 1) {
+                ways = turns;                  // rather round a corner than straight on
+            }
+            came = tombPick(ways);
+            dirs.append(came);
+            here = tombNext(here, came);
+            path.append(here);
+        }
+        if (path.len() == steps + 1) {
+            line fits: list[num] = [];
+            line corners: list[num] = [0, -1, -7, -8];
+            line parts: list[num] = [0, 1, 7, 8];
+            for (line k of corners) {
+                line corner = here + (k as num);
+                if (corner >= 1 && corner <= 42 && (corner - 1) % 7 < 6) {
+                    line good = 1;
+                    for (line p of parts) {
+                        line cell = corner + (p as num);
+                        if (cell != here && path.find(cell) > 0) {
+                            good = 0;
+                        }
+                    }
+                    // (a step west from column 0 would come out at the row above)
+                    line across = (here - 1) % 7 - (corner - 1) % 7;
+                    if (good == 1 && (across == 0 || across == 1)) {
+                        fits.append(corner);
+                    }
+                }
+            }
+            if (fits.len() > 0) {
+                boss = tombPick(fits);
+            }
+        }
+    }
+
+    // what each cell is
+    repeat (line c to 49) {
+        global "tombKind %var(c)" = "";
+        global "tombState %var(c)" = 0;
+        repeat (line d to 4) {
+            global "tombDoor %var(c) %var(d)" = 99;
+        }
+    }
+    line halls: list[num] = [];
+    line specials: list[num] = [1];            // places along the path of the entrance and the rooms
+    line gaps: list[num] = [];
+    repeat (line i to rooms + 1) {
+        gaps.append(0);
+    }
+    repeat (line i to extra) {
+        line g = num.random(1, rooms + 1);
+        gaps[g] = (gaps[g] as num) + 1;
+    }
+    line place = 1;
+    repeat (line i to rooms) {
+        place += 2 + (gaps[i] as num);
+        specials.append(place);
+    }
+    repeat (line i to steps + 1) {
+        line c = path[i] as num;
+        if (i == 1) {
+            global "tombKind %var(c)" = "start";
+        } else if (i == steps + 1) {
+            global "tombKind %var(c)" = "boss";
+        } else if (specials.find(i) > 0) {
+            global "tombKind %var(c)" = "room";
+        } else {
+            global "tombKind %var(c)" = "hall";
+            halls.append(c);
+        }
+    }
+    line quarter: list[num] = [0, 1, 7, 8];
+    for (line k of quarter) {
+        line c = boss + (k as num);
+        if (global "tombKind %var(c)" == "") {
+            global "tombKind %var(c)" = "part";
+        }
+    }
+
+    // doorways along the way: never straight through a passage
+    line last = 99;
+    repeat (line i to steps) {
+        line c = path[i] as num;
+        line d = dirs[i] as num;
+        line where: list[num] = [-5, 0, 5];
+        if (i == steps) {
+            where = [0];                       // the boss's is in the middle of his cell
+        } else if (i == steps - 1) {
+            where = [-5, 5];
+        }
+        if (i > 1 && i < steps) {
+            if (global "tombKind %var(c)" == "hall" && dirs[i - 1] as num == d) {
+                where.removeValue(last);
+            }
+        }
+        last = tombPick(where);
+        tombLink(c, d, last);
+    }
+
+    // dead ends, some of them two cells long
+    line sides: list[num] = [-5, 0, 5];
+    line want = num.random(4, 5);
+    halls.randomize();
+    for (line h of halls) {
+        if (want > 0) {
+            line c = h as num;
+            line ways = tombFree(c);
+            if (ways.len() > 0) {
+                line d = tombPick(ways);
+                tombLink(c, d, tombPick(sides));
+                c = tombNext(c, d);
+                global "tombKind %var(c)" = "end";
+                want -= 1;
+                ways = tombFree(c);
+                if (ways.len() > 0 && num.random(1, 2) == 1) {
+                    global "tombKind %var(c)" = "hall";
+                    d = tombPick(ways);
+                    tombLink(c, d, tombPick(sides));
+                    c = tombNext(c, d);
+                    global "tombKind %var(c)" = "end";
+                }
+            }
+        }
+    }
+    global "tombPath" = path;
+    global "tombBoss" = boss;
+    global "tombRooms" = rooms;
+}
+
+/** The layout as text, a letter per cell (S entrance, h passage, R room,
+    B boss, e dead end) and its doorways: for testing. */
+function tombText(): str {
+    line out: str = "";
+    repeat (line c to 49) {
+        line kind: str = global "tombKind %var(c)";
+        line one: str = ".";
+        if (kind != "") {
+            one = kind + "";
+            repeat (line d to 4) {
+                one = one + "," + global "tombDoor %var(c) %var(d)";
+            }
+        }
+        out = out + one + " ";
+    }
+    return out;
+}

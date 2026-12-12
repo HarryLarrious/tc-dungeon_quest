@@ -138,6 +138,19 @@ playerevent command {
         mobCommand("mummy");
     } else if (event.commandEquals("wraith", checkMode="Check beginning")) {
         mobCommand("wraith");
+    } else if (event.commandEquals("tombplan")) {
+        default.sendMessage(tombText());       // the layout, for testing
+    } else if (event.commandEquals("tomb", checkMode="Check beginning")) {
+        line args: list = event.commandArguments;
+        line what: str = "";
+        if (args.len() > 0) {
+            what = args[args.len()] as str;
+        }
+        start tombCommand(what);
+    } else if (event.commandEquals("leave")) {
+        if (global "inTomb %uuid" == 1) {
+            start leaveTomb();
+        }
     } else if (event.commandEquals("dummy")) {
         dummyCommand();
     } else if (event.commandEquals("coins", checkMode="Check beginning")) {

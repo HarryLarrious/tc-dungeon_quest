@@ -50,11 +50,31 @@ All of these are in `src/combat/weapons.tc`.
 
 Rules for every dungeon:
 
-- Linear: one room leads to the next, no branches.
+- One way through: rooms follow each other; side passages only lead to dead ends.
 - 5 to 8 rooms, not counting the spawn room and the boss room.
 - About 7 minutes to clear, with a 10 minute timer.
 
 **First dungeon: an Egyptian tomb.** Mummies, creatures of sand and the like.
+
+### The tomb's maze (built)
+
+A new layout for every run: `src/dungeon/plan.tc` makes it up, `src/dungeon/build.tc`
+builds it in the stone under the town (one floor, y 16), `src/dungeon/dungeon.tc` runs it.
+
+- A 7 x 7 grid of cells of 19 x 19 blocks. A winding walk over it is the way through:
+  entrance, 5 to 8 rooms (17 x 17), the boss's hall (30 x 30), with 1 to 3 cells of
+  passage between two of them. About 200 to 450 blocks on foot.
+- 4 or 5 dead ends off the passages, each with a heap of gold (8 to 15 coins for everyone).
+  Nothing joins up again.
+- Five kinds of room (pillars, shrine, walled middle, coffins, ruin) and five colours
+  of band under the ceiling, to find your way by.
+- Walking into a room shuts it and raises 2 enemies in the first, up to 4 in the last, one
+  more for every other player (6 at most). It opens when they are beaten.
+- A player who falls wakes at the entrance, healed; the clock goes on. A room with nobody
+  left in it opens and starts over.
+- 10 minutes, from when someone leaves the entrance. For now reaching the middle of the
+  boss's hall ends the run.
+- One run at a time on the plot; others can join it.
 
 Enemies are simple player characters, like the blacksmith: a head, body, arms and
 legs with a painted skin.
@@ -64,7 +84,7 @@ legs with a painted skin.
 100, and 5 more for each stat point in stamina (a placeholder). An enemy's hit hurts,
 throws the player back and can't be followed by another for 0.4 seconds. After 6 seconds without a hit, 4% comes
 back each second. A player who
-falls goes back to where they joined, healed, until dungeons decide that.
+falls goes back to where they joined, healed; in a dungeon, to its entrance.
 
 ## Enemies
 
@@ -133,12 +153,15 @@ what it does:
 
 - How player stats scale, and what stamina gives in health.
 - What else sets a weapon's points besides rarity and level.
-- Dodging, healing, and what happens when a player falls in a dungeon.
+- Dodging and healing.
+- Where in the town the way into the tomb is, and the boss.
 - Spells.
 
 ## Testing commands
 
 - `@mummy [how many]`, `@wraith [how many]`: raise some 7 blocks in front of you; `clear` instead of a number removes them
+- `@tomb`: go into the tomb (`@tomb new`: build another, `@tomb boss`: straight to the boss's hall), `@leave`: back to the town
+- `@tombplan`: the layout as text
 - `@weapon [kind] [rarity] [level]`: roll a weapon
 - `@upgrade`: open the blacksmith's upgrade menu anywhere (it opens by itself when you walk into the smithy)
 - `@balance`: each weapon's combo damage per second without stats, and one hit on the first dummy

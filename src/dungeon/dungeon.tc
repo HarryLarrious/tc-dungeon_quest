@@ -1,1 +1,323 @@
-// Rooms, doors, and progression state for the dungeon itself.
+// A run through the tomb: one at a time for the plot, for everyone who goes
+// in. The layout is made up in plan.tc and built in build.tc.
+//
+//   @tomb         go in (a new tomb is built if nobody is in one)
+//   @tomb new     build another one and start again
+//   @tomb boss    straight to the boss's hall, for testing
+//   @leave        back to the town
+//
+// Walking into a room shuts its doors and raises its enemies; beating them all
+// opens it again. A player who falls wakes at the entrance; if nobody is left
+// in a room, it opens and waits for the next try. The 10 minutes begin when
+// someone leaves the entrance.
+
+declare global "tombStage": num;               // 0 nothing, 1 being built, 2 open
+declare global "tombKeeper": num;
+declare global "tombAsked": num;               // brainTick it was last asked to be built
+declare global "tombState %var(c)": num;       // rooms: 0 untouched, 1 shut, 2 beaten; dead ends: 1 taken
+declare global "tombMobs %var(c)": list[num];
+declare global "tombBeaten": num;              // rooms
+declare global "inTomb %uuid": num;
+declare global "inTomb %var(uuid)": num;
+
+/** Body of @tomb. */
+process tombCommand(what: str) {
+    line stage = global "tombStage";
+    if (stage == 1 && global "brainTick" - global "tombAsked" < 600) {
+        default.sendMessage(s"<yellow>The tomb is still shifting, give it a moment.</yellow>");
+        return;
+    }
+    if (what == "boss") {
+        if (stage == 2) {
+            line b = global "tombBoss";
+            global "inTomb %uuid" = 1;
+            default.teleport(loc(tombX(b) + 10, 16, tombZ(b) + 10));
+        }
+        return;
+    }
+    if (stage == 2 && what != "new") {
+        enterTomb();
+        return;
+    }
+    global "tombStage" = 1;
+    global "tombAsked" = global "brainTick";
+    global "tombKeeper" += 1;                  // ends a run that is going on
+    default.sendActionBar(s"<gold>The sands shift...</gold>");
+    clearTombMobs();
+    planTomb();
+    buildTomb();
+    global "tombBeaten" = 0;
+    global "tombStage" = 2;
+    start runTomb();
+    line inside = tombPlayers();
+    if (inside.find(default.uuid) == 0) {
+        inside.append(default.uuid);
+    }
+    select playersByName(inside);
+    start enterTombLater(targetMode="For each in selection");
+    select reset;
+}
+
+process enterTombLater() {
+    enterTomb();
+}
+
+/** Put the player in the entrance. */
+function enterTomb() {
+    line path: list[num] = global "tombPath";
+    line c = path[1] as num;
+    line yaw = 0;
+    repeat (line d to 4) {
+        if (global "tombDoor %var(c) %var(d)" != 99) {
+            yaw = wrap180(d * 90 + 90);        // towards the way out of it
+        }
+    }
+    global "inTomb %uuid" = 1;
+    default.teleport(loc(tombX(c) + 0.5, 16, tombZ(c) + 0.5, 0, yaw));
+    default.heal();
+    default.sendTitle(s"<gold>The Tomb</gold>", s"<gray>Find the way through</gray>", 40, 10, 15);
+    default.playSound(snd("Cave Ambience", 0.8, 1));
+}
+
+/** Back to the town. */
+process leaveTomb() {
+    global "inTomb %uuid" = 0;
+    default.removeBossBar(3);
+    default.teleport(global "joinedAt %uuid" as loc);
+    default.heal();
+    updateHud();
+}
+
+/** Everyone who is in there. */
+function tombPlayers(): list[str] {
+    select allPlayers;
+    line all: list[str] = game.selectionTargetUUIDs;
+    select reset;
+    line out: list[str] = [];
+    for (line p of all) {
+        if (global "inTomb %var(p)" as num == 1) {
+            out.append(p as str);
+        }
+    }
+    return out;
+}
+
+function clearTombMobs() {
+    repeat (line c to 49) {
+        if (var.isType(global "tombMobs %var(c)", type="List")) {
+            for (line m of global "tombMobs %var(c)") {
+                removeEnemy(m as num);
+            }
+        }
+        line none: list[num] = [];
+        global "tombMobs %var(c)" = none;
+    }
+}
+
+/** The cell a place is in, 0 if it isn't in the tomb. */
+function tombCell(at: loc): num {
+    if (at.x < 84 || at.x >= 217 || at.z < 84 || at.z >= 217 || at.y > 30) {
+        return 0;
+    }
+    return num.floor((at.z - 84) / 19) * 7 + num.floor((at.x - 84) / 19) + 1;
+}
+
+/** Keeps the run going: one process, as long as anyone is in there. */
+process runTomb() {
+    line mine = global "tombKeeper";
+    line clock = 0;                            // ticks since someone left the entrance
+    line path: list[num] = global "tombPath";
+    line first = path[1] as num;
+    line rooms = global "tombRooms";
+    line shown = -1;
+    wait(20);
+    while (global "tombKeeper" == mine) {
+        line inside = tombPlayers();
+        if (inside.len() == 0) {
+            global "tombStage" = 0;
+            clearTombMobs();
+            return;
+        }
+        line busy: list[num] = [];             // cells with someone in them
+        line won = 0;
+        for (line p of inside) {
+            line at: loc = global "playerAt %var(p)" as loc;
+            line c = tombCell(at);
+            if (c > 0) {
+                busy.append(c);
+                line dx = num.abs(at.x - tombX(c) - 0.5);
+                line dz = num.abs(at.z - tombZ(c) - 0.5);
+                line kind: str = global "tombKind %var(c)";
+                if (c != first && clock == 0) {
+                    clock = 1;
+                }
+                if (kind == "room" && global "tombState %var(c)" == 0 && dx < 6.5 && dz < 6.5) {
+                    global "tombState %var(c)" = 1;
+                    start tombFight(c, mine);
+                } else if (kind == "end" && global "tombState %var(c)" == 0 && dx < 2.5 && dz < 2.5) {
+                    global "tombState %var(c)" = 1;
+                    tombGold(c, inside);
+                } else if (kind == "boss" || kind == "part") {
+                    line b = global "tombBoss";
+                    if (num.abs(at.x - tombX(b) - 10) < 13 && num.abs(at.z - tombZ(b) - 10) < 13) {
+                        won = 1;
+                    }
+                }
+            }
+        }
+        // nobody left in a room that is shut: it waits for the next try
+        for (line c of path) {
+            if (global "tombKind %var(c)" == "room" && global "tombState %var(c)" == 1 && busy.find(c) == 0) {
+                global "tombState %var(c)" = 0;
+            }
+        }
+        line left = num.max(0, 600 - num.floor(clock / 20));
+        if (won == 1 || left == 0) {
+            endTomb(won, 600 - left, mine);
+            return;
+        }
+        if (left != shown) {
+            shown = left;
+            line seconds: str = (left % 60) + "";
+            if (left % 60 < 10) {
+                seconds = "0" + seconds;
+            }
+            line colour: str = "<white>";
+            if (left <= 60) {
+                colour = "<red>";
+            }
+            line raw: str = colour + num.floor(left / 60) + ":" + seconds + "  <gray>Rooms " + global "tombBeaten" + "/" + rooms;
+            select playersByName(inside);
+            selected.setBossBar(txt.parseExpression(raw, allowed="Full"), left, 600, 3, color="Yellow");
+            select reset;
+        }
+        if (clock > 0) {
+            clock += 4;
+        }
+        wait(4);
+    }
+}
+
+/** One room: shut it, raise its enemies, and open it once they are beaten, or
+    once everyone in it has fallen. */
+process tombFight(c: num, run: num) {
+    start tombShut(c);
+    line cx = tombX(c) + 0.5;
+    line cz = tombZ(c) + 0.5;
+    // 2 in the first rooms, 4 in the last; one more for every other player
+    line count = 2 + num.round(2 * global "tombBeaten" / num.max(1, global "tombRooms" - 1));
+    count = num.min(6, count + tombPlayers().len() - 1);
+    line mobs: list[num] = [];
+    line tries = 0;
+    while (mobs.len() < count && tries < 60) {
+        tries += 1;
+        line x = cx + num.random(-6, 6);
+        line z = cz + num.random(-6, 6);
+        // on the bare floor, with room round it, and not on top of anyone
+        line good = 1;
+        line near: list[num] = [-1, 0, 1];
+        for (line a of near) {
+            for (line b of near) {
+                if (floorAt(x + (a as num) * 0.8, 16, z + (b as num) * 0.8) != 16) {
+                    good = 0;
+                }
+            }
+        }
+        for (line p of tombPlayers()) {
+            line at: loc = global "playerAt %var(p)" as loc;
+            if (num.abs(at.x - x) < 3.5 && num.abs(at.z - z) < 3.5) {
+                good = 0;
+            }
+        }
+        for (line m of mobs) {
+            line at: loc = global "enemyAt %var(m)" as loc;
+            if (num.abs(at.x - x) < 2 && num.abs(at.z - z) < 2) {
+                good = 0;
+            }
+        }
+        if (good == 1) {
+            line spot: loc = loc(x, 16, z, 0, num.atan2(x - cx, cz - z));
+            line id = 0;
+            if (num.random(1, 5) <= 3) {
+                id = spawnMummy(spot);
+            } else {
+                id = spawnWraith(spot);
+            }
+            mobs.append(id);
+            global "tombMobs %var(c)" = mobs;
+            wait(6);
+        }
+    }
+    line alive = 1;
+    while (alive == 1 && global "tombState %var(c)" == 1 && global "tombKeeper" == run) {
+        wait(5);
+        line all = enemyList();
+        alive = 0;
+        for (line m of mobs) {
+            if (all.find(m as num) > 0) {
+                alive = 1;
+            }
+        }
+    }
+    if (global "tombKeeper" != run) {
+        return;
+    }
+    for (line m of mobs) {
+        removeEnemy(m as num);
+    }
+    if (global "tombState %var(c)" == 1) {
+        global "tombState %var(c)" = 2;
+        global "tombBeaten" += 1;
+        allPlayers.playSound(snd("Player Level Up", 0.7, 0.7), loc(cx, 17, cz));
+    }
+    tombGates(c, 0);
+}
+
+process tombShut(c: num) {
+    tombGates(c, 1);
+}
+
+/** The gold of a dead end, for everyone in the tomb. */
+function tombGold(c: num, who: list[str]) {
+    line at: loc = loc(tombX(c) + 0.5, 16.5, tombZ(c) + 0.5);
+    fillBox("air", at, at);
+    allPlayers.displayParticleEffect(par("Block", material="gold_block", amount=40, spreadHoriz=0.4, spreadVert=0.4), at);
+    allPlayers.playSound(snd("Amethyst Block Chime", 1, 1.5), at);
+    line coins = num.random(8, 15);
+    select playersByName(who);
+    start tombCoins(coins, targetMode="For each in selection");
+    select reset;
+}
+
+process tombCoins(coins: num) {
+    addCoins(coins);
+    default.sendActionBar(txt.parseExpression("<gold>+" + coins + " coins</gold>", allowed="Full"));
+}
+
+/** The way through was found (won 1), or time is up: everyone goes home.
+    (The boss will decide this later.) */
+function endTomb(won: num, seconds: num, run: num) {
+    select playersByName(tombPlayers());
+    if (won == 1) {
+        line rest: str = (seconds % 60) + "";
+        if (seconds % 60 < 10) {
+            rest = "0" + rest;
+        }
+        line time: str = "<gray>" + num.floor(seconds / 60) + ":" + rest + ". The boss isn't home yet.";
+        selected.sendTitle(s"<gold>You found the way</gold>", txt.parseExpression(time, allowed="Full"), 100, 10, 20);
+        selected.playSound(snd("Challenge Complete", 1, 0.8));
+    } else {
+        selected.sendTitle(s"<red>Time is up</red>", s"<gray>The tomb closes</gray>", 60, 10, 20);
+        selected.playSound(snd("Wither Spawn", 0.6, 0.5));
+    }
+    select reset;
+    clearTombMobs();
+    wait(140);
+    if (global "tombKeeper" == run) {
+        global "tombKeeper" += 1;
+        global "tombStage" = 0;
+        select playersByName(tombPlayers());
+        start leaveTomb(targetMode="For each in selection");
+        select reset;
+    }
+}
