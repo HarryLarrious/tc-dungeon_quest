@@ -4,7 +4,7 @@
  "run": "sword_run",
  "combo": [
   "sword_slash",
-  "sword_lunge",
+  "sword_backhand",
   "sword_chop"
  ]
 }

@@ -42,7 +42,6 @@ CLIPS = {
     "sword_run": ("great sword run (2)", 1.0, True, 2, False),
     "sword_slash": ("great sword slash", 1.3, False, 1, True),
     "sword_chop": ("great sword slash (3)", 1.3, False, 1, True),
-    "sword_lunge": ("great sword slash (4)", 1.3, False, 1, True),
 }
 GUARD_CLIP = "great sword idle"
 
