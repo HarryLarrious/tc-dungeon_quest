@@ -442,7 +442,7 @@ function showWeapon(name) {
 function drives(part) { return anim.parts ? anim.parts.includes(part) : part !== "sword"; }
 
 let gripMiss = 0, gizmoDragging = false;
-/** Point the left arm at the grip, as tools/gen_sword_anims.py does. Returns
+/** Point the left arm at the grip. Returns
     how far the fist ends up from it (blocks; the arms don't bend). */
 function gripLeft() {
   const arm = joints.rightArm, left = joints.leftArm;
@@ -451,7 +451,9 @@ function gripLeft() {
   const d = fist.addScaledVector(blade, -WEAPONS[weaponOf(anim)].gap).sub(left.position);
   const n = d.length();
   d.divideScalar(n);
-  left.rotation.set(Math.atan2(-d.z, -d.y), 0, Math.asin(Math.max(-1, Math.min(1, d.x))), "XYZ");
+  // the shortest turn from its keyed pose, so it keeps the roll it has there
+  const was = new THREE.Vector3(0, -1, 0).applyQuaternion(left.quaternion);
+  left.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(was, d));
   return n - HAND_DROP;
 }
 
