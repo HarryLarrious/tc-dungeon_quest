@@ -17,17 +17,30 @@ function dungeonMap(): item {
     return it.setModel("dq:dungeons");
 }
 
-/** Make sure the player has the map: in the last hotbar slot if that is free. */
+/** Make sure the player has the map, in the last hotbar slot if that is free. */
 function giveDungeonMap() {
     line all: list[item] = default.fullInventoryItems;
-    for (line it of all) {
-        if ((it as item).getModel() == "dq:dungeons") {
-            return;
+    line where = 0;
+    repeat (line i to all.len()) {
+        if ((all[i] as item).getModel() == "dq:dungeons") {
+            where = i;
         }
     }
-    if (!default.hasItemInSlot(9)) {
+    if (where == 9) {
+        return;
+    }
+    line free = 1;
+    if (all.len() >= 9) {
+        if ((all[9] as item).getMaterial() != "air") {
+            free = 0;
+        }
+    }
+    if (free == 1) {
+        if (where > 0) {
+            default.setItemInSlot(item("air"), where);
+        }
         default.setItemInSlot(dungeonMap(), 9);
-    } else {
+    } else if (where == 0) {
         default.giveItems(dungeonMap());
     }
 }
