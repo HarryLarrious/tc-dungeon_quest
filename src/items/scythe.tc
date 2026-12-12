@@ -1,0 +1,26 @@
+// The scythe: two-handed, long and sweeping. Models as the sword's
+// (src/items/sword.tc, tools/gen_weapons.py): dq:scythe is the item the player
+// carries, dq:scythe_held the copy in the rig's hand. Its clips are in
+// animations/scythe_*.json (tools/gen_scythe_anims.py).
+
+/** The scythe item, between the sword and the greatsword: 8 damage at 1.2
+    hits a second, against their 6 at 1.6 and 10 at 1. Minecraft adds these to
+    the bare hand's 1 damage and 4 hits a second, in place of the iron sword's
+    own. */
+function scytheItem(): item {
+    line it: item = item("iron_sword").setModel("dq:scythe").setName(s"<white>Scythe</white>");
+    it = it.addAttribute(7, attr="Attack damage");
+    return it.addAttribute(-2.8, attr="Attack speed");
+}
+
+/** The item on the rig's weapon display. */
+function scytheHeldItem(): item {
+    return item("iron_sword").setModel("dq:scythe_held");
+}
+
+/** Give the player a scythe unless they already carry one. */
+function giveScythe() {
+    if (!default.hasItem(scytheItem())) {
+        default.giveItems(scytheItem());
+    }
+}

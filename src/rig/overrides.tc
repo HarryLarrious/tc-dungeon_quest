@@ -45,6 +45,9 @@ function animSetFor(held: item): str {
     if (held.getModel() == "dq:greatsword") {
         return "greatsword";
     }
+    if (held.getModel() == "dq:scythe") {
+        return "scythe";
+    }
     return "";
 }
 
@@ -55,6 +58,9 @@ function heldItemFor(set: str): item {
     }
     if (set == "greatsword") {
         return greatswordHeldItem();
+    }
+    if (set == "scythe") {
+        return scytheHeldItem();
     }
     return swordHeldItem();
 }

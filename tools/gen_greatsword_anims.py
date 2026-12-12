@@ -137,15 +137,15 @@ FROM_GUARD = {"greatsword_idle": (breathe, IDLE_LENGTH, IDLE_PARTS, "greatsword_
               "greatsword_run": (charge, RUN_LENGTH, IDLE_PARTS, "greatsword_run")}
 
 
-def write_from_guard(name, folder):
-    make, length, parts, guard = FROM_GUARD[name]
+def write_from_guard(name, folder, clips=FROM_GUARD, weapon="greatsword"):
+    make, length, parts, guard = clips[name]
     posed = json.loads((gsw.gsa.ANIMS / f"{guard}.json").read_text())
     first = {p: ga.sample(posed["tracks"].get(p, []), 0) for p in IDLE_PARTS}
     tracks = make(first)
     for p in parts if make is breathe else ARMS:      # exactly as posed, where the loop starts and ends
         for t in (0, length):
             tracks[p][t].update(rot=list(first[p][0]), pos=list(first[p][1]))
-    anim = {"name": name, "weapon": "greatsword", "length": length, "loop": True, "step": 2,
+    anim = {"name": name, "weapon": weapon, "length": length, "loop": True, "step": 2,
             "parts": parts, "tracks": tracks}
     anim["baked"] = ga.bake(anim)
     (folder / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
@@ -231,10 +231,10 @@ SWINGS = {
 }
 
 
-def write_swing(name, folder):
-    swing = SWINGS[name]
+def write_swing(name, folder, swings=SWINGS, weapon="greatsword"):
+    swing = swings[name]
     tracks, worst = gsw.solve(swing)
-    anim = {"name": name, "weapon": "greatsword", "length": swing["length"], "loop": False, "step": 1,
+    anim = {"name": name, "weapon": weapon, "length": swing["length"], "loop": False, "step": 1,
             "comboIn": swing["combo"][0], "comboOut": swing["combo"][1],
             "parts": ["torso", "head"] + (["rightLeg", "leftLeg"] if swing.get("legs", True) else []) + ARMS, "tracks": tracks}
     if not swing.get("legs", True):

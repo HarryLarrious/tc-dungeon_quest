@@ -1,0 +1,1423 @@
+{
+  "textures": {
+    "sword": "dq:item/scythe",
+    "particle": "dq:item/scythe"
+  },
+  "elements": [
+    {
+      "from": [
+        7.525,
+        -2.75,
+        7.525
+      ],
+      "to": [
+        8.475,
+        -1.75,
+        8.475
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.0,
+          8.0,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        7.675,
+        -1.75,
+        7.675
+      ],
+      "to": [
+        8.325,
+        15.75,
+        8.325
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            5,
+            16,
+            8
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            5,
+            16,
+            8
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            5,
+            16,
+            8
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            5,
+            16,
+            8
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            5,
+            16,
+            8
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            5,
+            16,
+            8
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.0,
+          8.0,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        7.6,
+        1.25,
+        7.6
+      ],
+      "to": [
+        8.4,
+        4.25,
+        8.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            8,
+            8,
+            10,
+            12
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            8,
+            8,
+            10,
+            12
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.0,
+          8.0,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        7.6,
+        5.0,
+        7.6
+      ],
+      "to": [
+        8.4,
+        8.0,
+        8.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            8,
+            8,
+            16,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            8,
+            8,
+            10,
+            12
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            8,
+            8,
+            10,
+            12
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.0,
+          8.0,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        7.4,
+        15.25,
+        7.45
+      ],
+      "to": [
+        8.6,
+        17.75,
+        8.55
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            4,
+            8,
+            8,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            4,
+            8,
+            8,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.0,
+          8.0,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        7.65,
+        17.75,
+        7.65
+      ],
+      "to": [
+        8.35,
+        18.75,
+        8.35
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            8,
+            4,
+            12
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.0,
+          8.0,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        14.484,
+        12.4533,
+        7.775
+      ],
+      "to": [
+        15.234,
+        14.1533,
+        8.225
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": -127,
+        "axis": "z",
+        "origin": [
+          14.859,
+          13.3033,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        11.8911,
+        13.726,
+        7.775
+      ],
+      "to": [
+        14.0911,
+        17.026,
+        8.225
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 37,
+        "axis": "z",
+        "origin": [
+          12.9911,
+          15.376,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        11.8626,
+        13.064,
+        7.8875
+      ],
+      "to": [
+        12.3626,
+        16.364,
+        8.1125
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 37,
+        "axis": "z",
+        "origin": [
+          12.1126,
+          14.714,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        10.1527,
+        15.7797,
+        7.775
+      ],
+      "to": [
+        12.1527,
+        18.8797,
+        8.225
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 50,
+        "axis": "z",
+        "origin": [
+          11.1527,
+          17.3297,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        10.2599,
+        15.0137,
+        7.8875
+      ],
+      "to": [
+        10.7599,
+        18.1136,
+        8.1125
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 50,
+        "axis": "z",
+        "origin": [
+          10.5099,
+          16.5637,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        8.2533,
+        17.2414,
+        7.8
+      ],
+      "to": [
+        9.9033,
+        20.1413,
+        8.2
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 64,
+        "axis": "z",
+        "origin": [
+          9.0783,
+          18.6913,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        8.4666,
+        16.4999,
+        7.9
+      ],
+      "to": [
+        8.9666,
+        19.3999,
+        8.1
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 64,
+        "axis": "z",
+        "origin": [
+          8.7166,
+          17.9498,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        6.3657,
+        18.0998,
+        7.825
+      ],
+      "to": [
+        7.5657,
+        20.6998,
+        8.175
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 80,
+        "axis": "z",
+        "origin": [
+          6.9657,
+          19.3997,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        6.6115,
+        17.5089,
+        7.9125
+      ],
+      "to": [
+        7.1115,
+        20.1089,
+        8.0875
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 80,
+        "axis": "z",
+        "origin": [
+          6.8615,
+          18.8088,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        4.7154,
+        18.3068,
+        7.875
+      ],
+      "to": [
+        5.3654,
+        20.6068,
+        8.125
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            5
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            1
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            5
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 98,
+        "axis": "z",
+        "origin": [
+          5.0404,
+          19.4568,
+          8.0
+        ]
+      }
+    },
+    {
+      "from": [
+        4.8356,
+        17.985,
+        7.9375
+      ],
+      "to": [
+        5.3356,
+        20.285,
+        8.0625
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "south": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "west": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword",
+          "rotation": 90
+        },
+        "up": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        },
+        "down": {
+          "uv": [
+            4,
+            12,
+            8,
+            14
+          ],
+          "texture": "#sword"
+        }
+      },
+      "rotation": {
+        "angle": 98,
+        "axis": "z",
+        "origin": [
+          5.0856,
+          19.135,
+          8.0
+        ]
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        0,
+        -25,
+        0
+      ],
+      "scale": [
+        0.72,
+        0.72,
+        0.72
+      ],
+      "translation": [
+        0.0318,
+        -1.5405,
+        0
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "fixed": {
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

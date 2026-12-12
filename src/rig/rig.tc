@@ -27,8 +27,8 @@
 // sneak.
 //
 // A seventh display, the rig's weapon ("rig sword" in the code: dq:sword_held,
-// dq:dagger_held or dq:greatsword_held, see src/items/), rides along too. It copies the right arm's translation and rotation, so it
-// stays in the fist, and is only drawn while the player holds that
+// dq:dagger_held, dq:greatsword_held or dq:scythe_held, see src/items/), rides
+// along too. It copies the right arm's translation and rotation, so it stays in the fist, and is only drawn while the player holds that
 // weapon. It is pushed down 1024 * 7 and found by the pack's item shader.
 //
 //   @model   rebuild your rig

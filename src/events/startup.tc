@@ -18,6 +18,7 @@ playerevent join {
     giveSword();
     giveDagger();
     giveGreatsword();
+    giveScythe();
     // Resource pack (resourcepack/, zipped by tools/build_pack.py), served by
     // GitHub. Set here, not in startup: the game only starts again once the
     // plot empties, so a new URL set there would wait until then.

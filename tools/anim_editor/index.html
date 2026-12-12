@@ -115,7 +115,7 @@
       Selected keys in the timeline get the easing you pick here.</p>
     <h3>Weapon</h3>
     <div class="row"><select id="weapon" class="wide" title="The weapon in the hand, and whose clips are set below">
-      <option value="sword">Sword</option><option value="dagger">Dagger</option><option value="greatsword">Greatsword</option></select></div>
+      <option value="sword">Sword</option><option value="dagger">Dagger</option><option value="greatsword">Greatsword</option><option value="scythe">Scythe</option></select></div>
     <div class="row"><label style="width:auto"><input id="leftGrip" type="checkbox"> Left hand holds the grip</label></div>
     <p class="muted" id="gripNote"></p>
     <h3>Combo markers</h3>
@@ -166,7 +166,8 @@ const PARTS = [
 // below the shoulder, its blade leaning WRIST_TILT up out of it. Its track
 // is the wrist's turn about that fist. The left fist holds `gap` lower (blocks).
 const HAND_DROP = 10.4 / 16, WRIST_TILT = 25 * Math.PI / 180;
-// hand: where the fist holds it; hands: how many do, gap apart; swing: ticks of a new one; pieces: from, to, width, thickness, colour
+// hand: where the fist holds it; hands: how many do, gap apart; swing: ticks of a new one; pieces: from, to, width, thickness, colour,
+// and for one off to the side: how far across, and its turn in degrees
 const WEAPONS = {
   sword: { name: "Sword", hand: 7.5, hands: 2, gap: 4 / 16, pieces: [[0, 1.5, 2, 2, 0xb08a3a], [1.5, 9.5, 1.2, 1.2, 0x5b3a26], [9.5, 10.5, 6, 2, 0xd9a93f],
   [10.5, 27.5, 2, 0.8, 0xcfd6de], [27.5, 29.5, 1.2, 0.6, 0xcfd6de], [29.5, 30.5, 0.5, 0.4, 0xcfd6de]] },
@@ -174,6 +175,11 @@ const WEAPONS = {
     [6.3, 13.3, 2.2, 0.8, 0x94a2b6], [13.3, 15.6, 1.5, 0.6, 0xb4c0d0], [15.6, 17.2, 0.7, 0.4, 0xe2eaf4]] },
   greatsword: { name: "Greatsword", hand: 10.2, hands: 2, gap: 5.8 / 16, swing: 30, pieces: [[0, 2, 2.8, 2.8, 0xa4703e], [2, 12.5, 1.4, 1.4, 0x702226], [12.5, 14.2, 9.4, 2.4, 0xa4703e],
     [14.2, 16.6, 2.6, 1.4, 0xa4703e], [16.6, 36, 4, 1, 0x9ea4ac], [36, 39.6, 2.8, 0.8, 0xb4bac2], [39.6, 42, 1.4, 0.5, 0xd6dce2]] },
+  scythe: { name: "Scythe", hand: 18.5, hands: 2, gap: 7.5 / 16, swing: 30, pieces: [[0, 2, 1.9, 1.9, 0x626874], [2, 37, 1.3, 1.3, 0x543a2a], [8, 14, 1.6, 1.6, 0x2e463e], [15.5, 21.5, 1.6, 1.6, 0x2e463e],
+    [36, 41, 2.4, 2.2, 0x626874], [41, 43, 1.4, 1.4, 0x626874], [37, 40.4, 1.5, 0.9, 0x68707e, -2.2, -82], [35.69, 42.29, 4.4, 0.9, 0x68707e, 3.37, 82],
+    [33.51, 40.11, 1, 0.45, 0xdeeeea, 3.68, 82], [36.05, 42.25, 4, 0.9, 0x68707e, 8.74, 95], [34.06, 40.26, 1, 0.45, 0xdeeeea, 8.56, 95], [35.24, 41.04, 3.3, 0.8, 0x68707e, 13.59, 109],
+    [33.68, 39.48, 1, 0.4, 0xdeeeea, 13.06, 109], [33.56, 38.76, 2.4, 0.7, 0x68707e, 17.58, 125], [32.58, 37.78, 1, 0.35, 0xdeeeea, 16.9, 125], [31.22, 35.82, 1.3, 0.5, 0x68707e, 20.39, 143],
+    [30.83, 35.43, 1, 0.25, 0xdeeeea, 19.87, 143]] },
 };
 const BLADE = new THREE.Vector3(0, Math.sin(WRIST_TILT), -Math.cos(WRIST_TILT));
 const TORSO_C = new THREE.Vector3(0, 1.125, 0);
@@ -320,12 +326,12 @@ for (const id of ["head", "rightArm", "leftArm", "rightLeg", "leftLeg"]) joints.
   const j = new THREE.Group(), tilt = new THREE.Group(), sel = new THREE.Group();
   j.userData.part = "sword";
   tilt.rotation.x = WRIST_TILT;
-  for (const [weapon, { hand, pieces }] of Object.entries(WEAPONS)) for (const [a, b, w, d, color] of pieces) {
+  for (const [weapon, { hand, pieces }] of Object.entries(WEAPONS)) for (const [a, b, w, d, color, across = 0, turn = 0] of pieces) {
     const geo = new THREE.BoxGeometry(d / 16, w / 16, (b - a) / 16);
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
     const s = new THREE.Mesh(geo, selMat);
     s.scale.set(1.3, 1.3, 1.02);
-    for (const o of [m, s]) { o.position.z = -((a + b) / 2 - hand) / 16; o.userData.part = "sword"; o.userData.weapon = weapon; }
+    for (const o of [m, s]) { o.position.set(0, across / 16, -((a + b) / 2 - hand) / 16); o.rotation.x = turn * Math.PI / 180; o.userData.part = "sword"; o.userData.weapon = weapon; }
     tilt.add(m); sel.add(s); meshes.push(m);
   }
   sel.visible = false;

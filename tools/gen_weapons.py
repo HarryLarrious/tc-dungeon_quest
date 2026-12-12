@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the 3D weapons (sword, dagger, greatsword): for each its texture and
+"""Write the 3D weapons (sword, dagger, greatsword, scythe): for each its texture and
 two models, from one description.
 
   dq:item/<name>        the item you carry. Laid out for the inventory (tip
@@ -12,9 +12,14 @@ two models, from one description.
 
 A weapon is described along its length p, in pixels from the pommel end
 (16 px = 1 block): each piece has a span of p, a width (the edge-to-edge
-direction) and a thickness.
+direction) and a thickness. A piece can also be set off to the side and
+turned (the scythe's blade): a seventh value (across, turn) moves its centre
+that far along the width, then turns it that many degrees about itself, its
+far end towards +width. In the rig's hand +width is the weapon's "edge" (its
+local +y), the side its swings lead with.
 """
 import json
+import math
 import pathlib
 from PIL import Image
 
@@ -52,6 +57,8 @@ SIDE = {"blade": [0, 0, 16, 5], "gold": [0, 8, 4, 12], "grip": [8, 8, 16, 12]}
 EDGE = {"blade": [0, 0, 16, 1], "gold": [4, 8, 8, 12], "grip": [8, 8, 16, 12]}
 END = {"blade": [0, 0, 1, 5], "gold": [0, 8, 4, 12], "grip": [8, 8, 10, 12],
        "pommel": [0, 12, 2, 14]}   # the pommel's ends: gold ring and gem
+for _region, _uv in {"wood": [0, 5, 16, 8], "bright": [4, 12, 8, 14]}.items():      # (scythe)
+    SIDE[_region] = EDGE[_region] = END[_region] = _uv
 SIDE["pommel"] = SIDE["gold"]
 EDGE["pommel"] = EDGE["gold"]
 
@@ -96,11 +103,47 @@ GREATSWORD_COLORS = {
     "brown": (112, 34, 38), "browndk": (66, 18, 24), "gem": (74, 142, 232),
 }
 
+# The scythe: a long wooden shaft with a curved blade off its top, and a spur
+# behind it. The blade is a chain of short sections, each with a bright strip
+# along its inner side.
+def scythe_pieces():
+    pieces = [
+        ("butt",   0.0,  2.0,  1.9, 1.9, "gold"),
+        ("shaft",  2.0,  37.0, 1.3, 1.3, "wood"),
+        ("wrap1",  8.0,  14.0, 1.6, 1.6, "grip"),
+        ("wrap2",  15.5, 21.5, 1.6, 1.6, "grip"),
+        ("collar", 36.0, 41.0, 2.4, 2.2, "gold"),
+        ("cap",    41.0, 43.0, 1.4, 1.4, "gold"),
+        ("spur",   37.0, 40.4, 1.5, 0.9, "blade", (-2.2, -82)),
+    ]
+    across, p = 0.6, 38.6
+    for i, (length, width, thick, turn) in enumerate([(5.6, 4.4, 0.9, 82), (5.2, 4.0, 0.9, 95), (4.8, 3.3, 0.8, 109), (4.2, 2.4, 0.7, 125), (3.6, 1.3, 0.5, 143)]):
+        a = math.radians(turn)
+        along, inner = (math.sin(a), math.cos(a)), (math.cos(a), -math.sin(a))
+        c = (across + along[0] * length / 2, p + along[1] * length / 2)
+        span = length / 2 + 0.5                # the sections overlap at the bends
+        pieces.append((f"blade{i}", c[1] - span, c[1] + span, width, thick, "blade", (c[0], turn)))
+        e = (c[0] + inner[0] * width / 2, c[1] + inner[1] * width / 2)
+        pieces.append((f"edge{i}", e[1] - span, e[1] + span, 1.0, thick * 0.5, "bright", (e[0], turn)))
+        across, p = across + along[0] * length, p + along[1] * length
+    return pieces
+
+
+SCYTHE_COLORS = {
+    "edge": (150, 160, 172), "light": (104, 112, 126), "fuller": (62, 66, 80),
+    "mid": (88, 94, 108), "dark": (54, 58, 70),
+    "gold": (98, 104, 116), "goldhi": (150, 158, 170), "golddk": (58, 62, 74),
+    "brown": (46, 70, 62), "browndk": (26, 42, 38), "gem": (90, 220, 150),
+    "wood": (84, 58, 42), "wooddk": (58, 38, 28), "bright": (222, 238, 234),
+}
+
 # hand: where the right fist holds it; gui, ground: display scales
 WEAPONS = {
     "sword": {"pieces": PIECES, "length": LENGTH, "hand": HAND, "colors": SWORD_COLORS, "gui": 1.05, "ground": 0.5},
     "dagger": {"pieces": DAGGER_PIECES, "length": 17.2, "hand": 3.3, "colors": DAGGER_COLORS, "gui": 1.65, "ground": 0.7},
     "greatsword": {"pieces": GREATSWORD_PIECES, "length": 42.0, "hand": 10.2, "colors": GREATSWORD_COLORS, "gui": 0.8, "ground": 0.5},
+    # (its blade makes it lopsided, so it is moved to the middle of the slot)
+    "scythe": {"pieces": scythe_pieces(), "length": 43.0, "hand": 18.5, "colors": SCYTHE_COLORS, "gui": 0.72, "ground": 0.5, "centre": True},
 }
 
 
@@ -122,6 +165,11 @@ def texture(path, C):
     # pommel end: gold ring around a gem
     fill(0, 12, 2, 14, "gold")
     img.putpixel((0, 12), C["gem"] + (255,)); img.putpixel((1, 13), C["gem"] + (255,))
+    if "wood" in C:
+        for x in range(16):
+            for y in range(5, 8):
+                img.putpixel((x, y), C["wooddk" if (x * 5 + y * 3) % 7 < 2 else "wood"] + (255,))
+        fill(4, 12, 8, 14, "bright")
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path)
 
@@ -163,22 +211,39 @@ def element(lo, hi, length_axis, region):
     return {"from": [r(v) for v in lo], "to": [r(v) for v in hi], "faces": faces}
 
 
+def turned(u, v, deg):
+    a = math.radians(deg)
+    return u * math.cos(a) - v * math.sin(a), u * math.sin(a) + v * math.cos(a)
+
+
 def inventory_model(weapon, spec):
     # length along +y (tip up), width along x, thickness along z; centred;
     # then each piece turned 45 degrees about z so the tip points up-right
-    els = []
-    for name, p0, p1, w, t, reg in spec["pieces"]:
-        y0 = 8 + p0 - spec["length"] / 2
-        y1 = 8 + p1 - spec["length"] / 2
-        e = element([8 - w / 2, y0, 8 - t / 2], [8 + w / 2, y1, 8 + t / 2], "y", reg)
-        e["rotation"] = {"angle": -45, "axis": "z", "origin": [8, 8, 8]}
+    els, corners = [], []
+    for name, p0, p1, w, t, reg, *side in spec["pieces"]:
+        across, turn = side[0] if side else (0, 0)
+        mid, half = (p0 + p1) / 2 - spec["length"] / 2, (p1 - p0) / 2
+        if side:      # where the 45 degrees take its centre, and its own turn on top (+width is to the left)
+            x, y = turned(-across, mid, -45)
+            angle, origin = turn - 45, [8 + x, 8 + y, 8]
+        else:
+            x, y, angle, origin = 0, mid, -45, [8, 8, 8]
+        e = element([8 + x - w / 2, 8 + y - half, 8 - t / 2], [8 + x + w / 2, 8 + y + half, 8 + t / 2], "y", reg)
+        e["rotation"] = {"angle": r(angle), "axis": "z", "origin": [r(v) for v in origin]}
+        for u in (-w / 2, w / 2):
+            for v in (-half, half):
+                c = turned(x + u - origin[0] + 8, y + v - origin[1] + 8, angle)
+                corners.append((c[0] + origin[0] - 8, c[1] + origin[1] - 8))
         els.append(shrink(e))
+    gui = {"rotation": [0, -25, 0], "scale": [spec["gui"]] * 3}
+    if spec.get("centre"):
+        gui["translation"] = [r(-(min(c[i] for c in corners) + max(c[i] for c in corners)) / 2 * MODEL_SCALE * spec["gui"]) for i in (0, 1)] + [0]
     return {
         "textures": {"sword": f"dq:item/{weapon}", "particle": f"dq:item/{weapon}"},
         "elements": els,
         "display": {
             # the weapon fits the slot corner to corner
-            "gui": {"rotation": [0, -25, 0], "scale": [spec["gui"]] * 3},
+            "gui": gui,
             "ground": {"translation": [0, 2, 0], "scale": [spec["ground"]] * 3},
             "fixed": {"scale": [1, 1, 1]},
         },
@@ -189,13 +254,19 @@ def held_model(weapon, spec):
     # in the arm's frame: length along +z from the fist (the way the rig
     # faces), width along y, thickness along x, the grip centred on the hand
     els = []
-    for name, p0, p1, w, t, reg in spec["pieces"]:
+    for name, p0, p1, w, t, reg, *side in spec["pieces"]:
         z0 = 8 + (p0 - spec["hand"])
         z1 = 8 + (p1 - spec["hand"])
         y = 8 + HAND_Y
         e = element([8 - t / 2, y - w / 2, z0], [8 + t / 2, y + w / 2, z1], "z", reg)
         # tip up: a turn about x through the fist (the blade runs along +z)
         e["rotation"] = {"angle": -WRIST_TILT, "axis": "x", "origin": [8, r(y), 8]}
+        if side:      # where the tilt takes its centre, and its own turn on top
+            across, turn = side[0]
+            cy, cz = turned(across, (z0 + z1) / 2 - 8, -WRIST_TILT)
+            cy, cz, half = cy + y, cz + 8, (z1 - z0) / 2
+            e = element([8 - t / 2, cy - w / 2, cz - half], [8 + t / 2, cy + w / 2, cz + half], "z", reg)
+            e["rotation"] = {"angle": r(-WRIST_TILT - turn), "axis": "x", "origin": [8, r(cy), r(cz)]}
         els.append(shrink(e))
     return {"textures": {"sword": f"dq:item/{weapon}", "particle": f"dq:item/{weapon}"}, "elements": els}
 

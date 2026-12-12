@@ -1,0 +1,10 @@
+{
+ "idle": "scythe_idle",
+ "walk": "scythe_walk",
+ "run": "scythe_run",
+ "combo": [
+  "scythe_swing1",
+  "scythe_swing2"
+ ],
+ "hands": 2
+}
