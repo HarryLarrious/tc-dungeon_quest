@@ -1,0 +1,21 @@
+// The dagger: one-handed and quicker than the sword. Models as the sword's
+// (src/items/sword.tc, tools/gen_weapons.py): dq:dagger is the item the player
+// carries, dq:dagger_held the copy in the rig's hand. Its clips are in
+// animations/dagger_*.json (tools/gen_dagger_anims.py).
+
+/** The dagger item. */
+function daggerItem(): item {
+    return item("iron_sword").setModel("dq:dagger").setName(s"<white>Dagger</white>");
+}
+
+/** The item on the rig's weapon display. */
+function daggerHeldItem(): item {
+    return item("iron_sword").setModel("dq:dagger_held");
+}
+
+/** Give the player a dagger unless they already carry one. */
+function giveDagger() {
+    if (!default.hasItem(daggerItem())) {
+        default.giveItems(daggerItem());
+    }
+}

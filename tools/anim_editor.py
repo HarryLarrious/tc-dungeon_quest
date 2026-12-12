@@ -8,8 +8,8 @@ Saving one also regenerates src/generated/animations.tc
 (tools/gen_animations.py); "Send to plot" places the plot code with the
 Terracotta client mod and switches back to play mode, so @anim <name> plays it.
 
-It also picks the clips the game uses with the sword (carry clips and the
-swing combo), kept in animations/sets/sword.json.
+It also picks the clips the game uses with each weapon (carry clips and the
+swing combo), kept in animations/sets/<weapon>.json.
 
 The skin shown on the rig is tools/anim_editor/skin.png (load one from the
 editor; it isn't committed).
@@ -25,7 +25,7 @@ import urllib.parse
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB = ROOT / "tools/anim_editor"
 ANIMS = ROOT / "animations"
-SWORD_SET = ANIMS / "sets/sword.json"
+SETS = ANIMS / "sets"
 SKIN = WEB / "skin.png"
 SCRIPTS = pathlib.Path.home() / ".claude/skills/terracotta/scripts"
 NAME = re.compile(r"^[a-z0-9_]{1,32}$")
@@ -96,6 +96,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         name = (q.get("name") or [""])[0]
         return name if NAME.match(name) else None
 
+    def query_set(self):
+        """File of the weapon's clip set in the query, or None."""
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        name = (q.get("weapon") or [""])[0]
+        f = SETS / f"{name}.json"
+        return f if NAME.match(name) and f.exists() else None
+
     def body(self):
         return self.rfile.read(int(self.headers.get("Content-Length", 0)))
 
@@ -109,8 +116,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not name or not f.exists():
                 return self.reply(404, {"error": "no such animation"})
             return self.reply(200, json.loads(f.read_text()))
-        if path == "/api/sword":
-            return self.reply(200, json.loads(SWORD_SET.read_text()) if SWORD_SET.exists() else {})
+        if path == "/api/set":
+            f = self.query_set()
+            return self.reply(200, json.loads(f.read_text())) if f else self.reply(404, {"error": "no such weapon"})
         return super().do_GET()
 
     def do_POST(self):
@@ -127,7 +135,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             (ANIMS / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
             out, ok = regenerate()
             return self.reply(200 if ok else 500, {"ok": ok, "log": out})
-        if path == "/api/sword":
+        if path == "/api/set":
+            f = self.query_set()
+            if not f:
+                return self.reply(404, {"error": "no such weapon"})
             try:
                 data = json.loads(self.body())
                 new = {s: str(data.get(s) or "") for s in ("idle", "walk", "run")}
@@ -137,8 +148,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             for n in [new["idle"], new["walk"], new["run"], *new["combo"]]:
                 if n and not (NAME.match(n) and (ANIMS / f"{n}.json").exists()):
                     return self.reply(400, {"error": f"no animation {n}"})
-            SWORD_SET.parent.mkdir(parents=True, exist_ok=True)
-            SWORD_SET.write_text(json.dumps(new, indent=1) + "\n")
+            old = json.loads(f.read_text())
+            f.write_text(json.dumps({**old, **new}, indent=1) + "\n")
             out, ok = regenerate()
             return self.reply(200 if ok else 500, {"ok": ok, "log": out})
         if path == "/api/skin":

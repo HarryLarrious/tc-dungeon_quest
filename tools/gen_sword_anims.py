@@ -29,7 +29,7 @@ from scipy.optimize import minimize
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gen_animations as ga
-import gen_sword as gs
+import gen_weapons as gs
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ANIMS = ROOT / "animations"

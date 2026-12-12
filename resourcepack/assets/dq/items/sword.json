@@ -4,10 +4,21 @@
     "property": "minecraft:display_context",
     "cases": [
       {
-        "when": ["firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand", "head"],
-        "model": { "type": "minecraft:empty" }
+        "when": [
+          "firstperson_righthand",
+          "firstperson_lefthand",
+          "thirdperson_righthand",
+          "thirdperson_lefthand",
+          "head"
+        ],
+        "model": {
+          "type": "minecraft:empty"
+        }
       }
     ],
-    "fallback": { "type": "minecraft:model", "model": "dq:item/sword" }
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "dq:item/sword"
+    }
   }
 }

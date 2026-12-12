@@ -1,4 +1,4 @@
-// The sword. Two models (resourcepack/, made by tools/gen_sword.py):
+// The sword. Two models (resourcepack/, made by tools/gen_weapons.py):
 //
 //   dq:sword        the item the player carries: an iron sword (so it hits
 //                   like one) that shows the 3D sword in the inventory and on

@@ -26,10 +26,10 @@
 // pose), so in their own view their rig sinks 0.3 blocks while they hold
 // sneak.
 //
-// A seventh display, the rig's sword (dq:sword_held, see src/items/sword.tc),
-// rides along too. It copies the right arm's translation and rotation, so it
-// stays in the fist, and is only drawn (scale 1) while the player holds the
-// sword. It is pushed down 1024 * 7 and found by the pack's item shader.
+// A seventh display, the rig's weapon ("rig sword" in the code: dq:sword_held
+// or dq:dagger_held, see src/items/), rides along too. It copies the right arm's translation and rotation, so it
+// stays in the fist, and is only drawn while the player holds that
+// weapon. It is pushed down 1024 * 7 and found by the pack's item shader.
 //
 //   @model   rebuild your rig
 
@@ -338,7 +338,7 @@ function rigLoop() {
     line frame = 0;
     line step = 2;
     line wait_ = 0;
-    line swordShown = 0;
+    line shownWeapon: str = "";      // what the rig's hand shows ("" nothing)
     // override layer (src/rig/overrides.tc): a clip on top of the base
     line ovName: str = "";
     line ovFrames: list[str] = [];
@@ -386,17 +386,21 @@ function rigLoop() {
                 sentYaw = bodyYaw;
             }
 
-            // the rig's sword: drawn only while the player holds the sword
-            line holding = 0;
-            if (default.isHoldingItem(swordItem(), hand="Main hand")) {
-                holding = 1;
-            }
-            if (holding != swordShown && rigSword() != "") {
-                swordShown = holding;
+            // the rig's weapon: drawn only while the player holds one
+            line set = animSetFor(default.mainHandItem);
+            if (set != shownWeapon && rigSword() != "") {
+                shownWeapon = set;
+                swinging = 0;            // put away: its swing and combo end
+                combo = 0;
+                line size = 0;
+                line shown: item = heldItemFor(set);
                 select entitiesByUUID(rigSword());
+                if (set != "") {
+                    size = 2;            // the models are built at half size (tools/gen_weapons.py)
+                    selectedEntity.setItemDisplayItem(shown);
+                }
                 selectedEntity.setDisplayInterpolation(0, 0);
-                // the model is built at half size (tools/gen_sword.py)
-                selectedEntity.setDisplayScale(vec(holding * 2, holding * 2, holding * 2));
+                selectedEntity.setDisplayScale(vec(size, size, size));
                 select reset;
             }
 
@@ -441,7 +445,6 @@ function rigLoop() {
 
                 // override layer: the held item's clip for this movement, or
                 // its swing when one is asked for
-                line set = animSetFor(default.mainHandItem);
                 line startSwing: str = "";
                 sinceSwing += 1;
                 if (global "swingReq %uuid" == 1) {

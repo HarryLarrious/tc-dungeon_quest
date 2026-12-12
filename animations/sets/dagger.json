@@ -1,0 +1,11 @@
+{
+ "idle": "dagger_idle",
+ "walk": "dagger_walk",
+ "run": "dagger_run",
+ "combo": [
+  "dagger_slash",
+  "dagger_backslash",
+  "dagger_stab"
+ ],
+ "hands": 1
+}

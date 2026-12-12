@@ -40,7 +40,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ANIMS = ROOT / "animations"
 OUT = ROOT / "src/generated/animations.tc"
-SWORD_SET = ANIMS / "sets/sword.json"
+SETS = ANIMS / "sets"      # one file per weapon: the clips the game uses with it
 MAX_BYTES = 30000     # per clip: DiamondFire rejects code lines over ~40 KB
 
 
@@ -50,7 +50,7 @@ MAX_BYTES = 30000     # per clip: DiamondFire rejects code lines over ~40 KB
 # the others (R6). A key's rot is Euler XYZ in degrees, its pos an offset in
 # blocks from the joint's rest position.
 PART_IDS = ["head", "torso", "rightArm", "leftArm", "rightLeg", "leftLeg"]
-# Part 6 is the held sword (src/rig/rig.tc), for clips with a "sword" track:
+# Part 6 is the held weapon (src/rig/rig.tc), for clips with a "sword" track:
 # its key rot is a wrist turn (Euler XYZ) about the right fist, which sits
 # SWORD_FIST below the arm's anchor. Without that track the sword just
 # follows the right arm.
@@ -261,10 +261,11 @@ def add(a, b, k=1):
     return tuple(x + k * y for x, y in zip(a, b))
 
 
-def join(a, b, w):
+def join(a, b, w, hands=2):
     """The pose `w` (0 to 1) of the way from baked frame `a` to `b`. Every
     part turns relative to the one it hangs on, so the limbs stay on the body
-    and the sword in the right hand, and the left hand goes with the grip."""
+    and the weapon in the right hand; with `hands` 2 the left hand goes with
+    the grip, else it swings free like the other limbs."""
     def local(f):
         tq = q_of(f[1])
         out = {1: (tq, tuple(f[1][:3]))}
@@ -286,8 +287,9 @@ def join(a, b, w):
         fist = add(world[2][1], q_rot(world[2][0], SWORD_FIST))
         sq = q_mul(world[2][0], mix[SWORD][0])
         world[SWORD] = sq, add(fist, q_rot(sq, SWORD_FIST), -1)
-        left = add(fist, q_rot(sq, mix[SWORD][1]))
-        world[3] = world[3][0], add(left, q_rot(world[3][0], SWORD_FIST), -1)
+        if hands == 2:
+            left = add(fist, q_rot(sq, mix[SWORD][1]))
+            world[3] = world[3][0], add(left, q_rot(world[3][0], SWORD_FIST), -1)
     frame = []
     for k in range(len(world)):
         q, p = world[k]
@@ -298,7 +300,7 @@ def join(a, b, w):
     return frame
 
 
-def join_frames(a, b):
+def join_frames(a, b, hands):
     """Frames between swing `a`'s out marker and swing `b`'s in marker, one a
     tick, with the parts `b` drives."""
     fa, fb = a.get("baked") or bake(a), b.get("baked") or bake(b)
@@ -306,7 +308,7 @@ def join_frames(a, b):
     end = fb["frames"][combo_frames(b, fb["step"], len(fb["frames"]))[0]]
     ids = PART_IDS + ["sword"]
     only = {ids.index(p) for p in b.get("parts") or PART_IDS}
-    return [";".join(part_text(k, v) for k, v in enumerate(join(start, end, t / GLIDE)) if k in only)
+    return [";".join(part_text(k, v) for k, v in enumerate(join(start, end, t / GLIDE, hands)) if k in only)
             for t in range(1, GLIDE)]
 
 
@@ -324,17 +326,19 @@ def upper(anim):
     return {**anim, "parts": parts, "baked": {"step": step, "frames": frames}}
 
 
-def sword_set(clips):
-    """animations/sets/sword.json: the clips the game uses with the sword
-    (idle, walk, run and the swing combo), without any that don't exist."""
-    data = json.loads(SWORD_SET.read_text()) if SWORD_SET.exists() else {}
+def weapon_set(weapon, clips):
+    """animations/sets/<weapon>.json: the clips the game uses with it (idle,
+    walk, run and the swing combo), without any that don't exist. Its
+    "hands" is how many hold the weapon (2 if left out)."""
+    data = json.loads((SETS / f"{weapon}.json").read_text())
 
     def known(name):
         if name and name not in clips:
-            print(f"sword set: no animation {name}, left out")
+            print(f"{weapon} set: no animation {name}, left out")
         return name in clips
     out = {slot: data.get(slot) if known(data.get(slot)) else "" for slot in ("idle", "walk", "run")}
     out["combo"] = [n for n in data.get("combo", []) if known(n)]
+    out["hands"] = data.get("hands", 2)
     return out
 
 
@@ -348,15 +352,16 @@ def main():
             continue
         clips[path.stem] = anim
         anims.append((path.stem, frames_of(anim)))
-    sword = sword_set(clips)
-    for name in dict.fromkeys(sword["combo"]):
+    sets = {p.stem: weapon_set(p.stem, clips) for p in sorted(SETS.glob("*.json"))}
+    for name in dict.fromkeys(n for s in sets.values() for n in s["combo"]):
         if name + "_upper" not in clips:      # one made by hand wins
             anims.append((name + "_upper", frames_of(upper(clips[name]))))
-    combo, joins = sword["combo"], {}
-    for name, then in zip(combo, combo[1:] + combo[:1]):
-        for tail in ("", "_upper"):
-            a, b = (clips.get(n + tail) or (upper(clips[n]) if tail else clips[n]) for n in (name, then))
-            joins[name + tail, then + tail] = join_frames(a, b)
+    joins = {}
+    for s in sets.values():
+        for name, then in zip(s["combo"], s["combo"][1:] + s["combo"][:1]):
+            for tail in ("", "_upper"):
+                a, b = (clips.get(n + tail) or (upper(clips[n]) if tail else clips[n]) for n in (name, then))
+                joins[name + tail, then + tail] = join_frames(a, b, s["hands"])
     anims.sort()
     for name, frames in anims:
         size = len(json.dumps(frames))
@@ -385,16 +390,17 @@ def main():
         lines.append(f"        return animFrames_{name}();")
         lines.append("    }")
     lines += ["    line none: list[str] = [];", "    return none;", "}", ""]
-    slots = {s: sword[s] for s in ("idle", "walk", "run")}
-    slots["swing_idle"] = ",".join(sword["combo"])
-    slots["swing_walk"] = ",".join(n + "_upper" for n in sword["combo"])
     lines += [
-        "/** The sword's clip for `slot`, \"\" for none; the swings are a combo",
-        "    (\"a,b,c\"). From animations/sets/sword.json, set in the editor. */",
-        "function swordSlot(slot: str): str {",
+        "/** Clip name for `slot` of weapon `set`, \"\" for none; the swings are a",
+        "    combo (\"a,b,c\"). From animations/sets/*.json, set in the editor. */",
+        "function animSetSlot(set: str, slot: str): str {",
     ]
-    for slot, clip in slots.items():
-        lines += [f"    if (slot == {json.dumps(slot)}) {{", f"        return {json.dumps(clip)};", "    }"]
+    for weapon, s in sets.items():
+        slots = {slot: s[slot] for slot in ("idle", "walk", "run")}
+        slots["swing_idle"] = ",".join(s["combo"])
+        slots["swing_walk"] = ",".join(n + "_upper" for n in s["combo"])
+        for slot, clip in slots.items():
+            lines += [f"    if (set == {json.dumps(weapon)} && slot == {json.dumps(slot)}) {{", f"        return {json.dumps(clip)};", "    }"]
     lines += ['    return "";', "}", ""]
     lines += [
         "/** Frames, one a tick, from swing `a`'s out marker to swing `b`'s in marker",
@@ -406,7 +412,7 @@ def main():
         lines += [f"    if (a == {json.dumps(a)} && b == {json.dumps(b)}) {{", f"        return {json.dumps(frames)};", "    }"]
     lines += ["    line none: list[str] = [];", "    return none;", "}", ""]
     if len("".join("".join(f) for f in joins.values())) > MAX_BYTES:
-        sys.exit("the swing combo is too long for a code line: take a swing out")
+        sys.exit("the swing combos are too long for a code line: take a swing out")
     for name, frames in anims:
         lines.append(f"function animFrames_{name}(): list[str] {{")
         lines.append("    return [")

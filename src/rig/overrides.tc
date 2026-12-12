@@ -24,9 +24,11 @@
 // Missing slots fall back: run -> walk -> idle, swing_run / swing_walk ->
 // swing_idle; a set with no clip for a slot leaves it to the base.
 //
-// To change the sword's: make clips in the animation editor (python3
-// tools/anim_editor.py) and pick them there under "Sword in game". Another
-// item needs a set of its own in animSetFor and animSetSlot.
+// To change a weapon's: make clips in the animation editor (python3
+// tools/anim_editor.py) and pick them there under "In game". They are kept in
+// animations/sets/<weapon>.json, which becomes animSetSlot (generated). A new
+// weapon needs such a file, a model (tools/gen_weapons.py), and a place in
+// animSetFor and heldItemFor below.
 
 declare global "swingReq %uuid": num;
 
@@ -37,16 +39,18 @@ function animSetFor(held: item): str {
     if (held.getModel() == "dq:sword") {
         return "sword";
     }
+    if (held.getModel() == "dq:dagger") {
+        return "dagger";
+    }
     return "";
 }
 
-/** Clip name for `slot` of override set `set`, or "" if the set has none. */
-function animSetSlot(set: str, slot: str): str {
-    if (set == "sword") {
-        // picked in the animation editor (tools/anim_editor.py)
-        return swordSlot(slot);
+/** The item the rig's hand shows for override set `set`. */
+function heldItemFor(set: str): item {
+    if (set == "dagger") {
+        return daggerHeldItem();
     }
-    return "";
+    return swordHeldItem();
 }
 
 /** Clip to play for `slot` of `set`, with the fallbacks; "" for none. */

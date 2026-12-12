@@ -55,10 +55,10 @@ def frame(down, side):
     return Rot.from_matrix(np.column_stack([x, y, np.cross(x, y)]))
 
 
-def curve(keys, smooth=True):
-    """Through {tick: values}, at rest at both ends."""
+def curve(keys, smooth=True, loop=False):
+    """Through {tick: values}, at rest at both ends (or looping)."""
     t, v = list(keys), np.array([keys[k] for k in keys], float)
-    return CubicSpline(t, v, bc_type="clamped") if smooth else PchipInterpolator(t, v)
+    return CubicSpline(t, v, bc_type="periodic" if loop else "clamped") if smooth else PchipInterpolator(t, v)
 
 
 # ---- the guard it starts from and ends in: the first frame of sword_idle ----
@@ -81,6 +81,8 @@ G_LEFT = (REST["torso"] + REST["leftArm"] + g["leftArm"][1] + euler(g["leftArm"]
 #   combo   ticks of the combo markers: where it starts when it follows another
 #           swing, and where the next one may take over
 #   right, left    the feet: x, z, lift, turn
+#   off     only for a one-handed weapon (tools/gen_dagger_anims.py): where the
+#           left fist is; without it both hands hold the grip
 SWINGS = {
     "sword_slash": {
         "length": 20, "combo": (2, 12),
@@ -138,8 +140,9 @@ def near(deg, ref):
 
 
 def solve(swing):
-    length = swing["length"]
-    c = {n: curve(swing[n]) for n in ("hips", "torso", "head", "fist", "blade", "edge")}
+    length, one_handed = swing["length"], "off" in swing
+    c = {n: curve(swing[n], loop=swing.get("loop", False))
+         for n in ("hips", "torso", "head", "fist", "blade", "edge", "off") if n in swing}
     feet = {"rightLeg": curve(swing["right"], False), "leftLeg": curve(swing["left"], False)}
     tracks = {p: [] for p in ga.PART_IDS + ["sword"]}
     last, roll, worst = {p: np.zeros(3) for p in tracks}, None, {}
@@ -152,7 +155,7 @@ def solve(swing):
 
     for t in range(length + 1):
         guard = 1 - min(1, min(t, length - t) / 4)            # 1 in the guard, 0 in the swing
-        guard = guard * guard * (3 - 2 * guard)
+        guard = 0 if one_handed else guard * guard * (3 - 2 * guard)
         body = euler(c["torso"](t))
         back = body.inv()
         # hips as high as the stretched-out legs allow
@@ -181,7 +184,7 @@ def solve(swing):
         edge = unit(edge - (edge @ blade) * blade)
         sword = back * Rot.from_matrix(np.column_stack([np.cross(edge, -blade), edge, -blade]))
         fist = back.apply(c["fist"](t) - torso)
-        grip = fist + back.apply(-GAP * blade + guard * G_LEFT)
+        grip = back.apply(c["off"](t) - torso) if one_handed else fist + back.apply(-GAP * blade + guard * G_LEFT)
         r_off, l_off = guard * g["rightArm"][1], guard * g["leftArm"][1]
         d = fist - REST["rightArm"] - r_off
         base = frame(d, np.array([1.0, 0, 0]))
