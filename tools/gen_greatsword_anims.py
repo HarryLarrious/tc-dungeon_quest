@@ -12,8 +12,13 @@
                           clip's first keyframe, on the sprint's legs and lean
                           with the shoulders held steadier
 
-Its swings are laid out by hand in the animation editor, starting from the
-first frame of greatsword_idle.
+  greatsword_swing1       a heavy rising sweep, from low behind the right side
+                          round the front to high left
+  greatsword_swing1_run   the same on the run: out of the run's low guard and
+                          back into it (the legs keep running)
+
+Its swings are laid out by hand in the animation editor and finished here: the
+key poses of the layout are marked in SWINGS (rows: see tools/gen_sword_swings.py).
 
     python3 tools/gen_greatsword_anims.py [name...] [--out folder]
 
@@ -143,14 +148,71 @@ def write_from_guard(name, folder):
     print(f"{name} | built from the first keyframe of {guard}")
 
 
+GUARD = gsw.Guard("greatsword_idle", 5.8 / 16)         # the gap as in WEAPONS in the editor
+_f, _b, _e = GUARD.fist, GUARD.blade, GUARD.edge
+RUN = gsw.Guard("greatsword_run", 5.8 / 16)
+_rf, _rb, _re = RUN.fist, RUN.blade, RUN.edge
+_r, _l = GUARD.feet["rightLeg"], GUARD.feet["leftLeg"]
+SWINGS = {
+    # posed by hand: 8 (hanging low behind), 11 (the hands pull, the blade
+    # drags), 13.5 (front right), 14.6 (ahead), 15.6 (front left, rising)
+    "greatsword_swing1": {
+        "length": 30, "combo": (6, 20), "guard": GUARD, "ease": (6, 7),
+        "hips": {0: GUARD.hips, 4: (.04, .09), 8: (.06, .13), 10: (.05, .10), 13: (0, -.10), 15.5: (-.04, -.15), 20: (-.04, -.15), 25: (-.01, -.05), 30: GUARD.hips},
+        "torso": {0: GUARD.torso, 4: (-3, -24, -3), 8: (-8, -36, -6), 10: (-10, -33, -6), 12: (-12, -12, -3), 13.8: (-11, 10, 2), 15.8: (-5, 27, 6),
+                  18.5: (-1, 33, 8), 21.5: (-2, 30, 7), 26: (-4, 4, 2), 30: GUARD.torso},
+        "head": {0: (0, 0), 8: (-6, -8), 12: (-8, -3), 16: (-4, 5), 20: (-2, 8), 25: (0, 2), 30: (0, 0)},
+        "fist": {0: _f, 3: (.54, 1.40, -.14), 5.5: (.54, 1.14, .08), 8: (.44, .92, .34), 9.8: (.43, .90, .35), 11: (.48, .98, .02), 12.2: (.60, 1.10, -.34),
+                 13.5: (.52, 1.26, -.74), 14.6: (.20, 1.41, -.90), 15.6: (-.03, 1.52, -.84), 17.6: (-.22, 1.62, -.70), 21: (-.23, 1.63, -.64), 25: (.28, 1.60, -.55), 27.5: (.48, 1.50, -.22), 30: _f},
+        "blade": {0: _b, 3: (-.12, .86, .50), 5.5: (.16, .22, .96), 8: (.10, -.36, .93), 9.8: (.10, -.39, .92), 11: (.22, -.40, .89), 12.2: (.74, -.42, .53),
+                  13.5: (.66, -.29, -.69), 14.6: (.02, -.08, -1), 15.6: (-.51, .13, -.85), 17.6: (-.90, .38, -.22), 21: (-.90, .44, -.06), 25: (-.30, .95, -.02), 27.5: (-.30, .92, .24), 30: _b},
+        "edge": {0: _e, 3: (-.6, -.5, .6), 5.5: (-.1, -.96, .24), 8: (0, -.9, -.44), 9.8: (.1, -.9, -.44), 11: (.7, -.6, -.4), 12.2: (.6, .2, -.75),
+                 13.5: (-.73, .26, -.63), 14.6: (-.93, .36, -.03), 15.6: (-.79, .33, .52), 17.6: (-.3, .3, .9), 21: (-.3, -.1, .95), 25: (-.8, -.2, .5), 27.5: (-.85, -.4, .2), 30: _e},
+        "right": {0: _r, 10: _r, 11.8: (.21, .14, .02, 2), 13.5: (.21, .10, 0, 14), 21: (.21, .10, 0, 14), 23.5: (.20, .15, .04, -6), 26: _r},
+        "left": {0: _l, 8.5: _l, 10.5: (-.18, -.36, .10, 4), 12.5: (-.19, -.48, 0, 8), 21.5: (-.19, -.48, 0, 8), 24: (-.18, -.36, .06, 6), 26.5: _l},
+    },
+    "greatsword_swing1_run": {
+        "length": 24, "combo": (1, 13), "guard": RUN, "ease": (3, 6), "height": RUN.height, "legs": False,
+        "hips": {0: RUN.hips, 24: RUN.hips},
+        "torso": {0: RUN.torso, 2: (-17, -20, -4), 4: (-18, -8, -2), 5.8: (-17, 10, 2), 7.8: (-13, 22, 5), 10.5: (-10, 26, 6), 13.5: (-11, 22, 5), 18: (-15, -2, 0), 24: RUN.torso},
+        "head": {0: (-2, 0), 4: (-6, -3), 8: (-4, 4), 12: (-2, 6), 17: (-2, 1), 24: (-2, 0)},
+        "fist": {0: _rf, 1.8: (.46, .90, .20), 3: (.50, .98, -.04), 4.2: (.60, 1.08, -.40), 5.5: (.52, 1.22, -.82), 6.6: (.20, 1.36, -.98), 7.6: (-.03, 1.47, -.94),
+                 9.6: (-.22, 1.57, -.80), 13: (-.22, 1.59, -.74), 16.5: (.28, 1.56, -.66), 18.8: (.52, 1.36, -.36), 21: (.54, 1.08, -.06), 24: _rf},
+        "blade": {0: _rb, 1.8: (.26, -.26, .93), 3: (.36, -.34, .87), 4.2: (.78, -.38, .50), 5.5: (.66, -.27, -.70), 6.6: (.02, -.06, -1), 7.6: (-.51, .14, -.85),
+                  9.6: (-.90, .38, -.22), 13: (-.88, .47, -.08), 16.5: (-.24, .96, .12), 18.8: (.10, .72, .68), 21: (.28, .10, .95), 24: _rb},
+        "edge": {0: _re, 1.8: (.1, -.95, -.3), 3: (.7, -.6, -.4), 4.2: (.6, .2, -.75), 5.5: (-.73, .26, -.63), 6.6: (-.93, .36, -.03), 7.6: (-.79, .33, .52),
+                 9.6: (-.3, .3, .9), 13: (-.3, -.1, .95), 16.5: (-.6, -.3, .75), 18.8: (-.3, -.68, .68), 21: (-.15, -.98, .1), 24: _re},
+        "right": {0: (.125, 0, 0, 0), 24: (.125, 0, 0, 0)}, "left": {0: (-.125, 0, 0, 0), 24: (-.125, 0, 0, 0)},
+    },
+}
+
+
+def write_swing(name, folder):
+    swing = SWINGS[name]
+    tracks, worst = gsw.solve(swing)
+    anim = {"name": name, "weapon": "greatsword", "length": swing["length"], "loop": False, "step": 1,
+            "comboIn": swing["combo"][0], "comboOut": swing["combo"][1],
+            "parts": ["torso", "head"] + (["rightLeg", "leftLeg"] if swing.get("legs", True) else []) + ARMS, "tracks": tracks}
+    if not swing.get("legs", True):
+        tracks["rightLeg"], tracks["leftLeg"] = [], []
+        for k in tracks["torso"]:         # on the running hips
+            k["pos"] = [round(float(v), 4) for v in swing["guard"].torso_at]
+    anim["baked"] = ga.bake(anim)
+    (folder / f"{name}.json").write_text(json.dumps(anim, indent=1) + "\n")
+    print(name, "| most an arm or leg slides (blocks), wrist bends (deg):", ", ".join(f"{k} {v:.2f}" for k, v in worst.items()))
+
+
 def main():
     args, folder = sys.argv[1:], gsw.gsa.ANIMS
     if "--out" in args:
         i = args.index("--out")
         folder = pathlib.Path(args[i + 1])
         del args[i:i + 2]
-    for name in args or FROM_GUARD:
-        write_from_guard(name, folder)
+    for name in args or [*FROM_GUARD, *SWINGS]:
+        if name in SWINGS:
+            write_swing(name, folder)
+        else:
+            write_from_guard(name, folder)
 
 
 if __name__ == "__main__":

@@ -971,7 +971,7 @@ async function saveSwordSet() {
 
 $("btnNew").onclick = () => {
   pushUndo();
-  anim = blankAnim(); time = 0; selKeys.clear();
+  anim = { ...blankAnim(), weapon }; time = 0; selKeys.clear();
   $("animList").value = "";
   refreshAll();
 };

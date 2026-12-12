@@ -61,14 +61,36 @@ def curve(keys, smooth=True, loop=False):
     return CubicSpline(t, v, bc_type="periodic" if loop else "clamped") if smooth else PchipInterpolator(t, v)
 
 
-# ---- the guard it starts from and ends in: the first frame of sword_idle ----
-idle = json.loads((gsa.ANIMS / "sword_idle.json").read_text())["tracks"]
-g = {p: [np.array(v, float) for v in ga.sample(idle.get(p, []), 0)] for p in ("rightArm", "leftArm", "sword")}
-g_sword = euler(g["rightArm"][0]) * euler(g["sword"][0]) * TILT
-G_FIST = REST["torso"] + REST["rightArm"] + g["rightArm"][1] + euler(g["rightArm"][0]).apply(ARM * DOWN)
-G_BLADE, G_EDGE = g_sword.apply([0, 0, -1]), g_sword.apply(UP)
-G_LEFT = (REST["torso"] + REST["leftArm"] + g["leftArm"][1] + euler(g["leftArm"][0]).apply(ARM * DOWN)
-          - (G_FIST - GAP * G_BLADE))         # how the left hand sits off the grip there
+class Guard:
+    """The guard a swing starts from and ends in: a two-handed idle clip's
+    first frame, with where it has the fist, the blade, the hips and the feet
+    in the world (the rows of a swing)."""
+    def __init__(self, clip, gap):
+        tracks = json.loads((gsa.ANIMS / f"{clip}.json").read_text())["tracks"]
+        key = {p: [np.array(v, float) for v in ga.sample(tracks.get(p, []), 0)] for p in ga.PART_IDS + ["sword"]}
+        self.gap = gap
+        self.right, self.left = key["rightArm"][1], key["leftArm"][1]          # how far the arms are slid
+        self.right_turn, self.left_turn = euler(key["rightArm"][0]), euler(key["leftArm"][0])
+        self.torso, self.torso_at = key["torso"]
+        body, at = euler(self.torso), REST["torso"] + key["torso"][1]
+
+        def end(part, turn, length):
+            return at + body.apply(REST[part] + key[part][1] + turn.apply(length * DOWN))
+        sword = body * self.right_turn * euler(key["sword"][0]) * TILT
+        self.fist = end("rightArm", self.right_turn, ARM)
+        self.blade, self.edge = sword.apply([0, 0, -1]), sword.apply(UP)
+        # how the left hand sits off the grip there, in the torso's frame
+        self.off = body.inv().apply(end("leftArm", self.left_turn, ARM) - (self.fist - gap * self.blade))
+        hips = at - body.apply([0, 0.375, 0])
+        self.hips, self.height = tuple(hips[[0, 2]]), hips[1]
+        self.feet = {}
+        for leg in ("rightLeg", "leftLeg"):
+            foot, x = end(leg, euler(key[leg][0]), LEG), (body * euler(key[leg][0])).apply([1, 0, 0])
+            self.feet[leg] = (foot[0], foot[2], 0, float(np.degrees(np.arctan2(-x[2], x[0]))))
+
+
+SWORD = Guard("sword_idle", GAP)
+G_FIST, G_BLADE, G_EDGE = SWORD.fist, SWORD.blade, SWORD.edge
 
 # ---------------------------------------------------------------- poses ----
 # One table per swing, {tick: values}; the feet hold still between two equal keys.
@@ -83,9 +105,10 @@ G_LEFT = (REST["torso"] + REST["leftArm"] + g["leftArm"][1] + euler(g["leftArm"]
 #   right, left    the feet: x, z, lift, turn
 #   off     only for a one-handed weapon (tools/gen_dagger_anims.py): where the
 #           left fist is; without it both hands hold the grip
-#   gap     for another two-handed weapon (tools/gen_greatsword_anims.py): blocks
-#           from the right fist to the left on the grip. The sword's own has no
-#           gap here, and eases out of and into its hand-keyed guard.
+#   guard   for another two-handed weapon (tools/gen_greatsword_anims.py): its
+#           Guard; "ease" then says over how many ticks the arms leave it and
+#           come back to it (default 4 and 4)
+#   height  of the hips, for a swing that leaves the legs to the run
 SWINGS = {
     "sword_slash": {
         "length": 20, "combo": (2, 12),
@@ -144,7 +167,8 @@ def near(deg, ref):
 
 def solve(swing):
     length, one_handed = swing["length"], "off" in swing
-    own_guard = one_handed or "gap" in swing          # its table has the guard pose itself
+    own = swing.get("guard", SWORD)
+    leave, back_in = swing.get("ease", (4, 4))
     c = {n: curve(swing[n], loop=swing.get("loop", False))
          for n in ("hips", "torso", "head", "fist", "blade", "edge", "off") if n in swing}
     feet = {"rightLeg": curve(swing["right"], False), "leftLeg": curve(swing["left"], False)}
@@ -158,8 +182,8 @@ def solve(swing):
                              "pos": [round(float(v), 4) for v in pos], "ease": "Linear", "dir": "InOut"})
 
     for t in range(length + 1):
-        guard = 1 - min(1, min(t, length - t) / 4)            # 1 in the guard, 0 in the swing
-        guard = 0 if own_guard else guard * guard * (3 - 2 * guard)
+        guard = 1 - min(1, t / leave, (length - t) / back_in)      # 1 in the guard, 0 in the swing
+        guard = 0 if one_handed else guard * guard * (3 - 2 * guard)      # (a one-handed one's table has it)
         body = euler(c["torso"](t))
         back = body.inv()
         # hips as high as the stretched-out legs allow
@@ -171,7 +195,7 @@ def solve(swing):
             hip = np.array([hx, 0, hz]) + body.apply(REST[leg] * [1, 0, 1])
             flat = np.hypot(x - hip[0], z - hip[2])
             height = min(height, lift + np.sqrt(LEG ** 2 - flat ** 2) - body.apply(REST[leg] * [1, 0, 1])[1])
-        hips = np.array([hx, height, hz])
+        hips = np.array([hx, swing.get("height", height), hz])
         torso = hips + body.apply([0, 0.375, 0])
         key("torso", t, body, torso - REST["torso"])
         for leg, (foot, yaw) in at.items():
@@ -188,8 +212,8 @@ def solve(swing):
         edge = unit(edge - (edge @ blade) * blade)
         sword = back * Rot.from_matrix(np.column_stack([np.cross(edge, -blade), edge, -blade]))
         fist = back.apply(c["fist"](t) - torso)
-        grip = back.apply(c["off"](t) - torso) if one_handed else fist + back.apply(-swing.get("gap", GAP) * blade + guard * G_LEFT)
-        r_off, l_off = guard * g["rightArm"][1], guard * g["leftArm"][1]
+        grip = back.apply(c["off"](t) - torso) if one_handed else fist + back.apply(-own.gap * blade) + guard * own.off
+        r_off, l_off = guard * own.right, guard * own.left
         d = fist - REST["rightArm"] - r_off
         base = frame(d, np.array([1.0, 0, 0]))
         # roll the arm so the wrist bends least, without spinning it
@@ -200,13 +224,16 @@ def solve(swing):
             return (arm.inv() * hand).magnitude() ** 2 + (0 if roll is None else 0.5 * (roll.inv() * arm).magnitude() ** 2)
         a = min((minimize_scalar(bend, bounds=(s - 1, s + 1), method="bounded") for s in (-2, -1, 0, 1, 2)), key=lambda r: r.fun).x
         roll = base * Rot.from_euler("y", a)
+        if guard and "guard" in swing:     # rolled as posed there
+            posed = frame(d, own.right_turn.apply([1, 0, 0]))
+            roll = roll * Rot.from_rotvec((roll.inv() * posed).as_rotvec() * guard)
         key("rightArm", t, roll, r_off + d - ARM * unit(d))
         key("sword", t, roll.inv() * hand, np.zeros(3))
         e = grip - REST["leftArm"] - l_off
         left = euler([np.degrees(np.arctan2(-e[2], -e[1])), 0, np.degrees(np.arcsin(unit(e)[0]))])
         if guard:     # ease into how the guard has the arm rolled
-            own = frame(e, euler(g["leftArm"][0]).apply([1, 0, 0]))
-            left = left * Rot.from_rotvec((left.inv() * own).as_rotvec() * guard)
+            posed = frame(e, own.left_turn.apply([1, 0, 0]))
+            left = left * Rot.from_rotvec((left.inv() * posed).as_rotvec() * guard)
         key("leftArm", t, left, l_off + e - ARM * unit(e))
         worst["arm R"] = max(worst.get("arm R", 0), abs(np.linalg.norm(d) - ARM))
         worst["arm L"] = max(worst.get("arm L", 0), abs(np.linalg.norm(e) - ARM))

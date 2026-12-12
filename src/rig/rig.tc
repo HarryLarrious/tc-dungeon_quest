@@ -336,6 +336,7 @@ function rigLoop() {
     line current: str = "";          // movement animation playing ("" none)
     line frames: list[str] = [];
     line frame = 0;
+    line blend = 0;         // 1: its next frame is glided to
     line step = 2;
     line wait_ = 0;
     line shownWeapon: str = "";      // what the rig's hand shows ("" nothing)
@@ -343,6 +344,7 @@ function rigLoop() {
     line ovName: str = "";
     line ovFrames: list[str] = [];
     line ovMask: list[num] = [];
+    line ovBlend = 0;       // the same for the override's
     line ovFrame = 0;
     line ovStep = 2;
     line ovLoop = 0;
@@ -465,6 +467,13 @@ function rigLoop() {
                         }
                     }
                 }
+                // a carry clip with its own legs (the greatsword's run) and the
+                // sprint keep step when the legs go from one to the other
+                line running = 0;
+                line legFrame = 0;
+                if (want == "sprint" && current == "sprint") {
+                    running = 1;
+                }
                 line wantOv: str = ovName;
                 line chained = 0;
                 if (startSwing != "") {
@@ -476,6 +485,10 @@ function rigLoop() {
                 }
                 if (wantOv != ovName || startSwing != "") {
                     line oldMask: list[num] = ovMask;
+                    if (running == 1 && ovLoop == 1 && oldMask.find(4) > 0) {
+                        legFrame = ovFrame;
+                    }
+                    ovBlend = 1;
                     ovJoin = [];
                     ovJoinAt = 1;
                     if (chained == 1) {
@@ -490,6 +503,9 @@ function rigLoop() {
                         ovStep = num.parse(ovMeta[1] as str);
                         ovLoop = num.parse(ovMeta[2] as str);
                         ovFrame = 1;
+                        if (chained == 1) {
+                            ovBlend = 0;
+                        }
                         ovOut = num.parse(ovMeta[4] as str);
                         ovGlide = 0;
                         if (chained == 1) {
@@ -500,6 +516,9 @@ function rigLoop() {
                         }
                         ovWait = 0;
                         ovMask = clipParts(ovFrames);
+                        if (running == 1 && ovLoop == 1 && ovMask.find(4) > 0 && frame < ovFrames.len()) {
+                            ovFrame = frame;
+                        }
                     }
                     // parts the old clip drove and the new one doesn't go
                     // back to the base
@@ -527,6 +546,10 @@ function rigLoop() {
                         line meta: list = (frames[1] as str).split(",");
                         step = num.parse(meta[1] as str);
                         frame = 1;
+                        if (legFrame > 0 && legFrame < frames.len()) {
+                            frame = legFrame;
+                        }
+                        blend = 1;
                         wait_ = 0;
                     }
                 }
@@ -534,8 +557,9 @@ function rigLoop() {
                     wait_ -= 1;
                     if (wait_ <= 0) {
                         line ticks = step;
-                        if (frame == 1) {
+                        if (blend == 1) {
                             ticks = 3;   // blend in
+                            blend = 0;
                         }
                         applyAnimFrameExcept(rig, frames[frame + 1] as str, ticks, 1, ovMask);
                         frame += 1;
@@ -550,7 +574,8 @@ function rigLoop() {
                     ovWait -= 1;
                     if (ovWait <= 0) {
                         line ovTicks = ovStep;
-                        if (ovFrame == 1) {
+                        if (ovBlend == 1) {
+                            ovBlend = 0;
                             ovTicks = 3;   // blend in a carry pose
                             if (swinging == 1) {
                                 ovTicks = 2;   // a swing from wherever the last one left off

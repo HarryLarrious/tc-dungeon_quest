@@ -2,6 +2,8 @@
  "idle": "greatsword_idle",
  "walk": "greatsword_walk",
  "run": "greatsword_run",
- "combo": [],
+ "combo": [
+  "greatsword_swing1"
+ ],
  "hands": 2
 }

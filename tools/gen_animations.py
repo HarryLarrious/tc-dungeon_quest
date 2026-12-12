@@ -326,6 +326,12 @@ def upper(anim):
     return {**anim, "parts": parts, "baked": {"step": step, "frames": frames}}
 
 
+def on_the_move(name):
+    """The walking version of a swing. (A swing with a clip <name>_run uses
+    that while sprinting.)"""
+    return name + "_upper"
+
+
 def weapon_set(weapon, clips):
     """animations/sets/<weapon>.json: the clips the game uses with it (idle,
     walk, run and the swing combo), without any that don't exist. Its
@@ -359,9 +365,9 @@ def main():
     joins = {}
     for s in sets.values():
         for name, then in zip(s["combo"], s["combo"][1:] + s["combo"][:1]):
-            for tail in ("", "_upper"):
-                a, b = (clips.get(n + tail) or (upper(clips[n]) if tail else clips[n]) for n in (name, then))
-                joins[name + tail, then + tail] = join_frames(a, b, s["hands"])
+            for kind in (str, on_the_move, lambda n: n + "_run" if n + "_run" in clips else on_the_move(n)):
+                a, b = (clips.get(kind(n)) or upper(clips[n]) for n in (name, then))
+                joins[kind(name), kind(then)] = join_frames(a, b, s["hands"])
     anims.sort()
     for name, frames in anims:
         size = len(json.dumps(frames))
@@ -398,7 +404,9 @@ def main():
     for weapon, s in sets.items():
         slots = {slot: s[slot] for slot in ("idle", "walk", "run")}
         slots["swing_idle"] = ",".join(s["combo"])
-        slots["swing_walk"] = ",".join(n + "_upper" for n in s["combo"])
+        slots["swing_walk"] = ",".join(map(on_the_move, s["combo"]))
+        if any(n + "_run" in clips for n in s["combo"]):      # else the walking ones
+            slots["swing_run"] = ",".join(n + "_run" if n + "_run" in clips else on_the_move(n) for n in s["combo"])
         for slot, clip in slots.items():
             lines += [f"    if (set == {json.dumps(weapon)} && slot == {json.dumps(slot)}) {{", f"        return {json.dumps(clip)};", "    }"]
     lines += ['    return "";', "}", ""]
